@@ -62,10 +62,51 @@ app/components/          # 20+ modular Vue components
 ├── ui/                 # Reusable UI elements
 └── modals/             # Configuration modals
 
-app/composables/        # Business logic composables
-├── useAudioPlayer.ts   # Core audio state management
-├── useReciters.ts      # Reciter data management
-└── useSurahs.ts        # Surah data and filtering
+app/composables/        # Modular composable architecture
+├── audio/              # 🎵 Audio functionality (MediaSession, playback, recovery)
+│   ├── core/          # Core audio composables
+│   │   ├── useAudioPlayer.ts      # Main orchestration layer (653 lines)
+│   │   ├── usePlayerState.ts      # Reactive state management (211 lines)
+│   │   ├── useAudioNavigation.ts  # Track/verse navigation (154 lines)
+│   │   ├── useAutoNext.ts         # Auto-next logic (290 lines)
+│   │   ├── useAudioConfig.ts      # Audio configuration management
+│   │   └── useAndroidShuffleIntegration.ts  # Android shuffle integration
+│   ├── media-session/ # MediaSession API management
+│   │   ├── MediaSessionManager.ts # Web.dev compliant MediaSession manager
+│   │   └── ActionHandlerRegistry.ts  # Action handler management
+│   ├── managers/      # Specialized managers
+│   │   ├── PlaybackStateManager.ts        # Playback state management
+│   │   ├── AndroidTrackTransitionManager.ts  # Android track transitions
+│   │   ├── AndroidShuffleManager.ts       # Android shuffle logic
+│   │   ├── BackgroundExecutionManager.ts  # Background execution
+│   │   ├── SmartWakeLockManager.ts        # Wake lock management
+│   │   ├── FallbackModeManager.ts         # Fallback mode handling
+│   │   └── OptimizedTrackTransitionManager.ts  # Optimized transitions
+│   ├── recovery/      # Error recovery and health monitoring
+│   │   ├── SessionRecoveryService.ts      # Automatic session recovery
+│   │   ├── MediaSessionHealthMonitor.ts   # Health monitoring
+│   │   └── useFallbackNotifications.ts    # Fallback notifications
+│   ├── debug/         # Debug and monitoring tools
+│   │   ├── MediaSessionDebugger.ts        # Debug functionality
+│   │   ├── MediaSessionLogger.ts          # Logging system
+│   │   ├── MediaSessionMetrics.ts         # Performance metrics
+│   │   └── useMediaSessionDebug.ts        # Debug composable
+│   └── utils/         # Audio utility functions
+│       ├── audioUtils.ts          # Pure audio utilities
+│       ├── wakeLockUtils.ts       # Wake lock management
+│       ├── WebLocksManager.ts     # Web Locks API management
+│       └── EfficientMediaSessionHandler.ts  # Efficient handlers
+├── storage/            # 💾 Storage (localStorage, cache)
+│   ├── useLocalStorage.ts         # localStorage management
+│   └── useCacheMonitor.ts         # Cache monitoring
+├── ui/                 # 🎨 UI state management
+│   ├── useUIState.ts              # Global UI state
+│   └── useResponsive.ts           # Responsive design utilities
+├── api/                # 🌐 API related composables
+│   ├── useReciters.ts             # Reciter data management
+│   ├── useReciterState.ts         # Reciter state management
+│   └── useSurahs.ts               # Surah data management
+└── index.ts            # Main exports file
 
 server/api/             # Edge API endpoints
 ├── audio/              # Audio streaming with R2
@@ -75,6 +116,54 @@ docs/knowledge-base/    # Comprehensive documentation
 ```
 
 For detailed architecture and component documentation, see **[Knowledge Base](docs/knowledge-base/)**.
+
+### Architecture Highlights
+
+- **Modular Composables**: Audio player refactored from 1,490 lines to 653 lines (56% reduction) through specialized composables
+- **Clean Separation**: State management, navigation, and auto-next logic in dedicated modules
+- **Type Safety**: Comprehensive TypeScript interfaces across all composables
+- **Reusability**: Extracted composables can be tested and reused independently
+
+### Composables Usage
+
+```typescript
+// Recommended: Import from main index
+import { useAudioPlayer, useLocalStorage } from '~/composables'
+
+// Category-specific imports
+import { useAudioPlayer } from '~/composables/audio'
+
+// Legacy imports still work
+import { useAudioPlayer } from '~/composables/useAudioPlayer'
+```
+
+### Audio System Architecture
+
+The audio system follows a strict layered architecture:
+
+```
+┌─────────────────────────────────────┐
+│             Core Layer              │  ← User-facing composables
+├─────────────────────────────────────┤
+│         Media Session Layer         │  ← Web.dev compliant API management
+├─────────────────────────────────────┤
+│           Manager Layer             │  ← Specialized functionality
+├─────────────────────────────────────┤
+│          Recovery Layer             │  ← Error handling & health monitoring
+├─────────────────────────────────────┤
+│            Debug Layer              │  ← Development & monitoring tools
+├─────────────────────────────────────┤
+│            Utils Layer              │  ← Shared utilities & helpers
+└─────────────────────────────────────┘
+```
+
+**Dependency Flow:**
+- **Core** depends on all other layers
+- **Media Session** is independent (follows Web.dev standards)
+- **Managers** depend on Media Session and Utils
+- **Recovery** depends on Media Session and Managers
+- **Debug** can depend on any layer for monitoring
+- **Utils** are independent utilities
 
 ## 🤝 Contributing
 

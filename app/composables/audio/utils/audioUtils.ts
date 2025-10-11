@@ -45,18 +45,18 @@ export const selectRandomSurahFromList = (surahs: readonly { readonly id: number
   }
 
   // Handle both object array and number array formats
-  const surahIds = Array.isArray(surahs) && typeof surahs[0] === 'object' 
+  const surahIds: number[] = Array.isArray(surahs) && surahs.length > 0 && typeof surahs[0] === 'object'
     ? (surahs as readonly { readonly id: number }[]).map(s => s.id)
-    : surahs as number[]
+    : (surahs as unknown as number[])
 
   // Filter out current surah to avoid repeating
-  const filteredSurahs = currentSurah 
+  const filteredSurahs = currentSurah
     ? surahIds.filter(id => id !== currentSurah)
     : surahIds
 
   const availableSurahs = filteredSurahs.length > 0 ? filteredSurahs : surahIds
   const randomIndex = Math.floor(Math.random() * availableSurahs.length)
-  const selectedId = availableSurahs[randomIndex]
+  const selectedId = availableSurahs[randomIndex] || 1
 
   console.log(`🎲 Selected random surah: ${selectedId} from ${availableSurahs.length} available surahs`)
   return selectedId

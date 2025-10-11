@@ -286,12 +286,347 @@ app/components/
 └── views/           # Page views (MobilePlayerView, MobilePlaylistView)
 ```
 
+### Composable Architecture
+
+The audio system uses a **modular composable architecture** with specialized responsibilities:
+
+```
+app/composables/audio/
+├── core/                          # Core audio functionality
+│   ├── useAudioPlayer.ts         # Main orchestration layer (653 lines)
+│   │   └── Delegates to: usePlayerState, useAudioNavigation, useAutoNext
+│   ├── usePlayerState.ts         # Reactive state management (211 lines)
+│   │   └── All reactive state, computed properties, state methods
+│   ├── useAudioNavigation.ts     # Track and verse navigation (154 lines)
+│   │   └── Seeking, verse jumps, track transitions
+│   ├── useAutoNext.ts            # Auto-next track logic (290 lines)
+│   │   └── Auto-progression, shuffle, loop, background transitions
+│   └── useAudioLifecycle.ts      # Lifecycle management
+│       └── Initialization, cleanup, health checks
+├── utils/                         # Pure utility functions
+│   ├── audioUtils.ts             # Format time, network detection, URL generation
+│   └── wakeLockUtils.ts          # Screen wake lock management
+└── managers/                      # Specialized managers
+    ├── MediaSessionManager.ts    # Media Session API integration
+    ├── PlaybackStateManager.ts   # Playback state tracking
+    └── AndroidTrackTransitionManager.ts  # Android-specific optimizations
+```
+
+#### Composable Design Principles
+
+1. **Single Responsibility**: Each composable has one clear purpose
+2. **Orchestration Layer**: `useAudioPlayer` coordinates specialized composables
+3. **Delegation Pattern**: Main composable delegates to specialized modules
+4. **Type Safety**: All composables export typed interfaces
+5. **Testability**: Each composable can be tested independently
+6. **Reusability**: Extracted composables available for other use cases
+
+#### Example: Working with the Audio System
+
+```typescript
+// ✅ Good: Use the main orchestration composable
+const audioPlayer = useAudioPlayer()
+
+// The audioPlayer automatically includes:
+// - State from usePlayerState (isPlaying, currentTime, etc.)
+// - Navigation from useAudioNavigation (seekTo, playNextSurah, etc.)
+// - Auto-next from useAutoNext (handleAudioEnd, etc.)
+
+// Access state
+console.log(audioPlayer.isPlaying.value)
+console.log(audioPlayer.currentSurah.value)
+
+// Use navigation
+await audioPlayer.seekTo(30)
+await audioPlayer.playNextSurah()
+
+// Use auto-next features
+audioPlayer.setPlayerMode('shuffle')
+```
+
+#### Adding New Audio Features
+
+When adding features to the audio system:
+
+1. **Determine Category**: State, Navigation, or Auto-next?
+2. **Add to Appropriate Composable**: Edit `usePlayerState`, `useAudioNavigation`, or `useAutoNext`
+3. **Expose in Main**: Add to `useAudioPlayer` return statement
+4. **Type Interfaces**: Update TypeScript interfaces
+5. **Test Independently**: Test the specific composable
+
+```typescript
+// Example: Adding a new navigation feature
+// 1. Add to useAudioNavigation.ts
+export const useAudioNavigation = (...) => {
+  const skipForward = (seconds: number) => {
+    const newTime = Math.min(duration.value, currentTime.value + seconds)
+    seekTo(newTime)
+  }
+
+  return {
+    // ... existing methods
+    skipForward
+  }
+}
+
+// 2. Expose in useAudioPlayer.ts
+const navigation = useAudioNavigation(...)
+const { seekTo, skipForward, ... } = navigation
+
+return {
+  // ... existing exports
+  skipForward
+}
+```
+
+### Adding New Composables
+
+1. **Determine the correct category**:
+   - User-facing functionality → `core/`
+   - MediaSession API related → `media-session/`
+   - Specialized management → `managers/`
+   - Error handling/recovery → `recovery/`
+   - Development tools → `debug/`
+   - Utilities → `utils/`
+
+2. **Follow naming conventions**:
+   - Composables: `use[Feature].ts` (e.g., `useAudioPlayer.ts`)
+   - Classes: `[Feature]Manager.ts` (e.g., `PlaybackStateManager.ts`)
+   - Services: `[Feature]Service.ts` (e.g., `SessionRecoveryService.ts`)
+   - Utilities: `[Feature]Manager.ts` or descriptive names
+
+3. **Update exports**:
+   ```typescript
+   // Add to category index.ts
+   export { useNewFeature } from './useNewFeature'
+   
+   // Add to main index.ts if widely used
+   export * from './audio'
+   ```
+
+### Code Organization Best Practices
+
+#### File Structure Template
+
+```typescript
+/**
+ * [ComponentName] - Brief description
+ * 
+ * Key features/principles:
+ * 1. Feature one
+ * 2. Feature two
+ * 3. Feature three
+ */
+
+// Imports (organized by source)
+import { ref, computed } from 'vue'
+import type { SomeType } from '~/types'
+import { SomeUtility } from '../utils/SomeUtility'
+
+// Types and interfaces
+export interface ComponentConfig {
+  // ...
+}
+
+// Main implementation
+export class ComponentName {
+  // ...
+}
+
+// Or for composables
+export const useComponentName = () => {
+  // ...
+}
+```
+
+#### Import Organization
+
+```typescript
+// 1. Vue/Nuxt imports
+import { ref, computed, onMounted } from 'vue'
+
+// 2. Type imports
+import type { AudioFile, MediaSessionError } from '~/types'
+
+// 3. Internal imports (relative paths)
+import { MediaSessionManager } from '../media-session/MediaSessionManager'
+import { WebLocksManager } from '../utils/WebLocksManager'
+
+// 4. External libraries (if any)
+import { Howl } from 'howler'
+```
+
+#### Error Handling Standards
+
+All audio composables should follow consistent error handling:
+
+```typescript
+try {
+  // Operation
+  const result = await someOperation()
+  return { success: true, data: result }
+} catch (error) {
+  console.error('[ComponentName] Operation failed:', error)
+  
+  // Attempt recovery if applicable
+  const recovered = await attemptRecovery()
+  
+  return { 
+    success: false, 
+    error: error instanceof Error ? error.message : 'Unknown error',
+    recovered 
+  }
+}
+```
+
+### MediaSession API Guidelines
+
+When working with MediaSession API, follow Web.dev best practices:
+
+#### Initialization Sequence
+
+```typescript
+// 1. Set metadata first
+navigator.mediaSession.metadata = new MediaMetadata({...})
+
+// 2. Register action handlers
+navigator.mediaSession.setActionHandler('play', playHandler)
+
+// 3. Set playback state
+navigator.mediaSession.playbackState = 'playing'
+
+// 4. Update position state
+navigator.mediaSession.setPositionState({...})
+```
+
+#### Platform-Specific Handling
+
+```typescript
+// Detect platform
+const platform = detectPlatform() // 'android' | 'ios' | 'desktop'
+
+// Apply platform-specific logic
+if (platform === 'ios') {
+  // iOS-specific handling (no seek handlers)
+  setupiOSHandlers()
+} else if (platform === 'android') {
+  // Android-specific handling (full feature set)
+  setupAndroidHandlers()
+} else {
+  // Desktop handling
+  setupDesktopHandlers()
+}
+```
+
+### Common Development Patterns
+
+#### Manager Pattern
+
+```typescript
+export class FeatureManager {
+  private config: FeatureConfig
+  private isInitialized = false
+  
+  constructor(config: FeatureConfig) {
+    this.config = config
+  }
+  
+  async initialize(): Promise<void> {
+    if (this.isInitialized) return
+    
+    // Initialization logic
+    this.isInitialized = true
+  }
+  
+  async performAction(): Promise<ActionResult> {
+    if (!this.isInitialized) {
+      throw new Error('Manager not initialized')
+    }
+    
+    // Action logic
+  }
+  
+  cleanup(): void {
+    // Cleanup logic
+    this.isInitialized = false
+  }
+}
+```
+
+#### Composable Pattern
+
+```typescript
+export const useFeature = () => {
+  const state = ref(initialState)
+  const manager = ref<FeatureManager | null>(null)
+  
+  const initialize = async () => {
+    manager.value = new FeatureManager(config)
+    await manager.value.initialize()
+  }
+  
+  const performAction = async () => {
+    if (!manager.value) return
+    return await manager.value.performAction()
+  }
+  
+  onMounted(() => {
+    initialize()
+  })
+  
+  onUnmounted(() => {
+    manager.value?.cleanup()
+  })
+  
+  return {
+    state: readonly(state),
+    performAction
+  }
+}
+```
+
+#### Recovery Pattern
+
+```typescript
+export const withRecovery = async <T>(
+  operation: () => Promise<T>,
+  recoveryService: SessionRecoveryService
+): Promise<{ success: boolean; data?: T; error?: string }> => {
+  try {
+    const data = await operation()
+    return { success: true, data }
+  } catch (error) {
+    // Attempt recovery
+    const recovered = await recoveryService.attemptRecovery()
+    
+    if (recovered) {
+      // Retry operation
+      try {
+        const data = await operation()
+        return { success: true, data }
+      } catch (retryError) {
+        return { 
+          success: false, 
+          error: retryError instanceof Error ? retryError.message : 'Retry failed' 
+        }
+      }
+    }
+    
+    return { 
+      success: false, 
+      error: error instanceof Error ? error.message : 'Unknown error' 
+    }
+  }
+}
+```
+
 ### TypeScript Standards
 
 - **Strict Mode**: All code uses TypeScript strict mode
 - **Interface First**: Define interfaces before implementation
 - **Component Props**: Use strongly-typed props with interfaces
-- **Composables**: Business logic in typed composables (`useAudioPlayer`, `useReciters`)
+- **Composables**: Business logic in typed composables with exported interfaces
+- **Type Exports**: Export types and interfaces for reusability
 
 ### Vue 3 Composition API Patterns
 
@@ -465,6 +800,78 @@ Test audio functionality on:
 - **Mobile**: iOS Safari, Chrome Android
 - **Desktop**: Chrome, Firefox, Safari, Edge
 - **Format Support**: MP3 and OGG fallbacks
+
+### Debugging and Monitoring
+
+#### Consistent Logging
+
+Use the MediaSessionLogger for consistent logging:
+
+```typescript
+import { getMediaSessionLogger } from '~/composables/audio/debug/MediaSessionLogger'
+
+const logger = getMediaSessionLogger()
+
+// In your code
+logger.info('[ComponentName] Operation started', { context })
+logger.error('[ComponentName] Operation failed', error)
+```
+
+#### Performance Metrics
+
+Use MediaSessionMetrics for performance tracking:
+
+```typescript
+import { getMediaSessionMetrics } from '~/composables/audio/debug/MediaSessionMetrics'
+
+const metrics = getMediaSessionMetrics()
+
+// Track operations
+const startTime = performance.now()
+await someOperation()
+metrics.recordOperationTime('operation_name', performance.now() - startTime)
+```
+
+#### Debug Tools
+
+- `useMediaSessionDebug()`: Enable debug mode
+- `MediaSessionDebugger`: Comprehensive debugging
+- `MediaSessionLogger`: Consistent logging
+- `MediaSessionMetrics`: Performance monitoring
+
+### Performance Considerations
+
+#### Lazy Loading
+
+Use dynamic imports for heavy components:
+
+```typescript
+// In managers that aren't always needed
+const loadHeavyManager = async () => {
+  const { HeavyManager } = await import('./HeavyManager')
+  return new HeavyManager()
+}
+```
+
+#### Memory Management
+
+Ensure proper cleanup:
+
+```typescript
+export const useAudioFeature = () => {
+  const cleanup = () => {
+    // Clean up event listeners
+    // Clear intervals/timeouts
+    // Release resources
+  }
+  
+  onUnmounted(() => {
+    cleanup()
+  })
+  
+  return { cleanup }
+}
+```
 
 ## 📝 Pull Request Process
 

@@ -118,7 +118,7 @@ export const useAudioNavigation = (
 
     const surahs = filteredSurahs.length > 0 ? filteredSurahs : availableSurahs
     const randomIndex = Math.floor(Math.random() * surahs.length)
-    return surahs[randomIndex]
+    return surahs[randomIndex] || 1
   }
 
   // Play random surah

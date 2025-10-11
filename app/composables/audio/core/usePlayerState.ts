@@ -76,15 +76,15 @@ export const usePlayerState = () => {
 
   // Player configuration
   const showTranslation = useState<boolean>('player-showTranslation', () => initialState.showTranslation)
-  const repeatMode = useState<'none' | 'one' | 'all'>('player-repeatMode', () => initialState.repeatMode)
+  const repeatMode = useState<'none' | 'one' | 'all'>('player-repeatMode', () => 'none')
   const playbackRate = useState<number>('player-playbackRate', () => initialState.playbackRate)
-  const autoPlay = useState<boolean>('player-autoPlay', () => initialState.autoPlay)
+  const autoPlay = useState<boolean>('player-autoPlay', () => true)
 
   // Player mode state (unified approach)
   const playerMode = useState<'autoNext' | 'shuffle' | 'loop' | 'none'>('player-mode', () => initialState.playerMode || 'none')
-  const shufflePlay = useState<boolean>('player-shufflePlay', () => initialState.shufflePlay)
-  const loopPlay = useState<boolean>('player-loopPlay', () => initialState.loopPlay)
-  const autoPlayNext = useState<boolean>('player-autoPlayNext', () => initialState.autoPlayNext)
+  const shufflePlay = useState<boolean>('player-shufflePlay', () => initialState.playerMode === 'shuffle')
+  const loopPlay = useState<boolean>('player-loopPlay', () => initialState.playerMode === 'loop')
+  const autoPlayNext = useState<boolean>('player-autoPlayNext', () => initialState.playerMode === 'autoNext')
 
   // Computed properties
   const progress = computed(() => {
@@ -101,6 +101,8 @@ export const usePlayerState = () => {
     // Find the verse that contains the current time
     for (let i = 0; i < timings.length; i++) {
       const timing = timings[i]
+      if (!timing) continue
+
       const nextTiming = timings[i + 1]
 
       if (currentTimeMs >= timing.timestamp_from) {
@@ -116,11 +118,11 @@ export const usePlayerState = () => {
 
   const currentVerseNumber = computed(() => {
     const timing = currentVerseTiming.value
-    if (!timing) return 1
+    if (!timing || !timing.verse_key) return 1
 
     // Extract verse number from verse_key (format: "chapter:verse")
     const parts = timing.verse_key.split(':')
-    return parseInt(parts[1]) || 1
+    return parseInt(parts[1] || '1') || 1
   })
 
   const totalVerses = computed(() => {

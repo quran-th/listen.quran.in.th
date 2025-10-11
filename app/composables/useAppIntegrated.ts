@@ -1,7 +1,6 @@
 /**
  * Integrated App Composable
  * Central integration point for all app state and functionality
- * Replaces prop drilling with useState-based state management
  */
 
 import { usePlayerModeActions, useResponsiveState, useSelectionState, useThemeActions } from "./ui/useUIState"
@@ -319,7 +318,7 @@ export const useAppIntegrated = () => {
   }
 
   // Set up auto-play metadata callback for background MediaSession updates
-  audioPlayer.setAutoPlayMetadataCallback((surahId: number, _reciterId: number) => {
+  audioPlayer.setAutoPlayMetadataCallback(async (surahId: number, _reciterId: number) => {
     const surah = getSurahById(surahId)
     if (surah) {
       const surahDisplayName = `ซูเราะฮฺ ${surah.thaiName}`

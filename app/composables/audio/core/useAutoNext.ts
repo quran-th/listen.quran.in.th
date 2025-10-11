@@ -9,7 +9,7 @@
 
 import { AndroidTrackTransitionManager, type TrackTransitionContext } from '../managers/AndroidTrackTransitionManager'
 import type { MediaSessionManager } from '../media-session/MediaSessionManager'
-import type { PlaybackStateManager } from '../managers/PlaybackStateManager'
+import { PlaybackStateManager } from '../managers/PlaybackStateManager'
 import type { SessionRecoveryService, MediaSessionError } from '../recovery/SessionRecoveryService'
 
 export interface AutoNextReturn {
@@ -36,6 +36,7 @@ export const useAutoNext = (
   initializeMediaSessionManager: () => MediaSessionManager | undefined,
   handleMediaSessionError: (errorType: MediaSessionError['type'], context?: Record<string, any>) => Promise<boolean>,
   loadAudio: (surahId: number, reciterId: number) => Promise<void>,
+  play: () => Promise<void>,
   playRandomSurah: () => Promise<void>
 ) => {
   // Flag to track if auto-next is in progress
@@ -51,7 +52,7 @@ export const useAutoNext = (
   // Execute simple transition fallback
   const executeSimpleTransition = async () => {
     console.log('[AutoNext] Executing simple transition fallback')
-    
+
     try {
       switch (playerMode.value) {
         case 'shuffle':
@@ -61,11 +62,13 @@ export const useAutoNext = (
           if (currentSurah.value && currentReciter.value) {
             const nextSurahId = currentSurah.value === 114 ? 1 : currentSurah.value + 1
             await loadAudio(nextSurahId, currentReciter.value)
+            await play()
           }
           break
         case 'loop':
           if (currentSurah.value && currentReciter.value) {
             await loadAudio(currentSurah.value, currentReciter.value)
+            await play()
           }
           break
         default:
@@ -201,7 +204,11 @@ export const useAutoNext = (
         if (result.success) {
           // Load the new track
           await loadAudio(transitionContext.nextTrack.surahId, transitionContext.nextTrack.reciterId)
-          
+
+          // Auto-play the loaded track
+          console.log('[MediaSession] Auto-playing next track after transition')
+          await play()
+
           // Update metadata if callback is available
           if (autoPlayMetadataCallback) {
             await autoPlayMetadataCallback(transitionContext.nextTrack.surahId, transitionContext.nextTrack.reciterId)
