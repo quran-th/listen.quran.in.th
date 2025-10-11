@@ -66,6 +66,9 @@ export const useAudioPlayer = () => {
   // Session Recovery Service instance
   let sessionRecoveryService: SessionRecoveryService | null = null
 
+  // Flag to track if auto-next is in progress
+  let autoNextInProgress = false
+
   // Initialize MediaSession Manager with proper callbacks
   const initializeMediaSessionManager = () => {
     if (!import.meta.client) return
@@ -250,9 +253,78 @@ export const useAudioPlayer = () => {
 
   const executeNextTrackLogic = async () => {
     console.log('[MediaSession] Background next track triggered, mode:', playerMode.value)
+    
+    // Set flag to prevent cleanup during auto-next
+    autoNextInProgress = true
 
     if (!trackTransitionManager || !currentSurah.value || !currentReciter.value) {
-      console.warn('[MediaSession] Missing transition manager or track info')
+      console.warn('[MediaSession] Missing transition manager or track info - player may have been cleaned up')
+      
+      // If we're missing critical components but audio should continue, try to reinitialize
+      if (!trackTransitionManager && currentSurah.value && currentReciter.value) {
+        console.log('[MediaSession] Attempting to reinitialize audio player components for auto-next')
+        
+        try {
+          // Reinitialize MediaSession if needed
+          if (!mediaSessionManager) {
+            console.log('[MediaSession] Reinitializing MediaSession manager')
+            const manager = initializeMediaSessionManager()
+            if (manager) {
+              await manager.initialize()
+              
+              // Initialize PlaybackStateManager
+              playbackStateManager = new PlaybackStateManager(manager)
+              
+              // Initialize AndroidTrackTransitionManager
+              const androidConfig = AndroidTrackTransitionManager.createAndroidConfiguration()
+              trackTransitionManager = new AndroidTrackTransitionManager(
+                manager,
+                playbackStateManager,
+                androidConfig
+              )
+              
+              console.log('[MediaSession] Audio player components reinitialized successfully')
+              isInitialized.value = true
+              instanceCount.value = 1 // Ensure we have at least one active instance
+            } else {
+              console.error('[MediaSession] Failed to reinitialize MediaSession manager')
+              return
+            }
+          } else if (!trackTransitionManager && playbackStateManager) {
+            // Just reinitialize transition manager
+            const androidConfig = AndroidTrackTransitionManager.createAndroidConfiguration()
+            trackTransitionManager = new AndroidTrackTransitionManager(
+              mediaSessionManager,
+              playbackStateManager,
+              androidConfig
+            )
+            console.log('[MediaSession] Transition manager reinitialized successfully')
+          }
+        } catch (error) {
+          console.error('[MediaSession] Failed to reinitialize audio player components:', error)
+          return
+        }
+      } else {
+        console.log('[MediaSession] Cannot proceed with auto-next - missing required data')
+        autoNextInProgress = false
+        return
+      }
+    }
+
+    // Final check to ensure we have all required components
+    if (!trackTransitionManager) {
+      console.error('[MediaSession] Transition manager still null after reinitialize attempt')
+      autoNextInProgress = false
+      return
+    }
+
+    // Ensure we have valid surah and reciter IDs (non-null numbers)
+    const surahId = currentSurah.value
+    const reciterId = currentReciter.value
+    
+    if (surahId === null || reciterId === null) {
+      console.warn('[MediaSession] Invalid surah or reciter ID')
+      autoNextInProgress = false
       return
     }
 
@@ -264,31 +336,31 @@ export const useAudioPlayer = () => {
         case 'shuffle':
           console.log('[MediaSession] Executing shuffle mode with AndroidTrackTransitionManager')
           transitionContext = await trackTransitionManager.handleShuffleTransition(
-            currentSurah.value,
-            currentReciter.value
+            surahId,
+            reciterId
           )
           break
         case 'autoNext':
           console.log('[MediaSession] Executing autoNext mode with AndroidTrackTransitionManager')
           transitionContext = await trackTransitionManager.handleSequentialTransition(
-            currentSurah.value,
-            currentReciter.value,
+            surahId,
+            reciterId,
             'next'
           )
           break
         case 'loop':
           console.log('[MediaSession] Executing loop mode with AndroidTrackTransitionManager')
           transitionContext = await trackTransitionManager.handleLoopTransition(
-            currentSurah.value,
-            currentReciter.value
+            surahId,
+            reciterId
           )
           break
         case 'none':
         default:
           console.log('[MediaSession] Default: playing next surah with AndroidTrackTransitionManager')
           transitionContext = await trackTransitionManager.handleSequentialTransition(
-            currentSurah.value,
-            currentReciter.value,
+            surahId,
+            reciterId,
             'next'
           )
           break
@@ -346,6 +418,10 @@ export const useAudioPlayer = () => {
       if (mediaSessionManager) {
         mediaSessionManager.updatePlaybackState('paused')
       }
+    } finally {
+      // Clear the auto-next flag
+      autoNextInProgress = false
+      console.log('[MediaSession] Auto-next process completed, flag cleared')
     }
   }
 
@@ -736,6 +812,18 @@ export const useAudioPlayer = () => {
             localStorage.updateCurrentState(currentSurah.value, currentTime.value)
           }
 
+          // Check if cleanup was deferred due to active audio
+          if (instanceCount.value === 1 && !isPlaying.value && !isLoading.value && !autoNextInProgress) {
+            console.log('[HowlerPlayer] Audio paused and cleanup was deferred, performing cleanup now')
+            setTimeout(() => {
+              if (!isPlaying.value && !isLoading.value && !autoNextInProgress) { // Double-check audio is still inactive
+                cleanup()
+                isInitialized.value = false
+                instanceCount.value = 0
+              }
+            }, 100) // Small delay to ensure all pause handlers complete
+          }
+
           console.log('[HowlerPlayer] Playback paused')
         },
         onend: async () => {
@@ -766,6 +854,18 @@ export const useAudioPlayer = () => {
           if (mediaSessionManager) {
             mediaSessionManager.updatePlaybackState('none')
             mediaSessionManager.stopPositionUpdates()
+          }
+
+          // Check if cleanup was deferred due to active audio
+          if (instanceCount.value === 1 && !isPlaying.value && !autoNextInProgress) {
+            console.log('[HowlerPlayer] Audio stopped and cleanup was deferred, performing cleanup now')
+            setTimeout(() => {
+              if (!isPlaying.value && !autoNextInProgress) { // Double-check audio is still stopped
+                cleanup()
+                isInitialized.value = false
+                instanceCount.value = 0
+              }
+            }, 100) // Small delay to ensure all stop handlers complete
           }
 
           console.log('[HowlerPlayer] Playback stopped')
@@ -962,6 +1062,12 @@ export const useAudioPlayer = () => {
     const needsAutoProgression = ['loop', 'shuffle', 'autoNext'].includes(playerMode.value)
 
     if (needsAutoProgression) {
+      // Check if we have the necessary components for auto-progression
+      if (!currentSurah.value || !currentReciter.value) {
+        console.warn('[HowlerPlayer] Cannot auto-progress: missing surah or reciter info')
+        return
+      }
+      
       console.log('[HowlerPlayer] Auto-progression needed, calling handleBackgroundNext for background compatibility')
       // Use the MediaSession-compatible handler which works in background
       await handleBackgroundNext()
@@ -1334,10 +1440,19 @@ export const useAudioPlayer = () => {
       console.log(`[useAudioPlayer] Instance unmounted, count: ${instanceCount.value}`)
       
       if (instanceCount.value <= 0) {
-        console.log('[useAudioPlayer] Last instance unmounted, performing cleanup')
-        cleanup()
-        isInitialized.value = false
-        instanceCount.value = 0
+        // Don't cleanup if audio is still playing or loading - defer cleanup until audio stops
+        const howlPlaying = currentHowl.value ? currentHowl.value.playing() : false
+        console.log(`[useAudioPlayer] Last instance check - isPlaying: ${isPlaying.value}, isLoading: ${isLoading.value}, currentHowl exists: ${!!currentHowl.value}, howl playing: ${howlPlaying}`)
+        
+        if (isPlaying.value || isLoading.value || currentHowl.value || howlPlaying || autoNextInProgress) {
+          console.log('[useAudioPlayer] Last instance unmounted but audio is active or auto-next in progress, deferring cleanup')
+          instanceCount.value = 1 // Keep at least one instance active
+        } else {
+          console.log('[useAudioPlayer] Last instance unmounted, performing cleanup')
+          cleanup()
+          isInitialized.value = false
+          instanceCount.value = 0
+        }
       } else {
         console.log('[useAudioPlayer] Other instances still active, skipping cleanup')
       }
