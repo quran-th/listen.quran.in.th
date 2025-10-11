@@ -1,6 +1,10 @@
 import { Howl } from 'howler'
 import type { VerseTiming, AudioFile, Surah, AudioMetadata } from '~/types/quran'
 import { useLocalStorage } from './useLocalStorage'
+import { MediaSessionManager, type MediaSessionConfiguration, type MediaSessionCallbacks } from './MediaSessionManager'
+import { AndroidTrackTransitionManager, type TrackTransitionContext, type PlaybackMode } from './AndroidTrackTransitionManager'
+import { PlaybackStateManager } from './PlaybackStateManager'
+import { SessionRecoveryService, type MediaSessionError } from './SessionRecoveryService'
 
 export const useAudioPlayer = () => {
   const localStorage = useLocalStorage()
@@ -45,6 +49,66 @@ export const useAudioPlayer = () => {
 
   // Track last saved time to prevent excessive localStorage updates
   let lastSavedTime = 0
+
+  // MediaSession Manager instance
+  let mediaSessionManager: MediaSessionManager | null = null
+
+  // Track Transition Manager instance
+  let trackTransitionManager: AndroidTrackTransitionManager | null = null
+
+  // Playback State Manager instance
+  let playbackStateManager: PlaybackStateManager | null = null
+
+  // Session Recovery Service instance
+  let sessionRecoveryService: SessionRecoveryService | null = null
+
+  // Initialize MediaSession Manager with proper callbacks
+  const initializeMediaSessionManager = () => {
+    if (!import.meta.client) return
+
+    const config = MediaSessionManager.detectPlatform()
+    console.log('[useAudioPlayer] Detected platform config:', config)
+
+    const callbacks: MediaSessionCallbacks = {
+      onPlay: async () => {
+        console.log('[MediaSession] Play action triggered')
+        await play()
+      },
+      onPause: async () => {
+        console.log('[MediaSession] Pause action triggered')
+        pause()
+      },
+      onNextTrack: async () => {
+        console.log('[MediaSession] Next track action triggered')
+        await handleBackgroundNext()
+      },
+      onPreviousTrack: async () => {
+        console.log('[MediaSession] Previous track action triggered')
+        await handleBackgroundPrevious()
+      },
+      onSeekTo: async (details: MediaSessionActionDetails) => {
+        if (details.seekTime !== undefined) {
+          console.log('[MediaSession] Seek to action triggered:', details.seekTime)
+          seekTo(details.seekTime)
+        }
+      },
+      onSeekForward: async (details: MediaSessionActionDetails) => {
+        const skipTime = details.seekOffset || 10
+        const newTime = Math.min(duration.value, currentTime.value + skipTime)
+        console.log('[MediaSession] Seek forward action triggered:', skipTime)
+        seekTo(newTime)
+      },
+      onSeekBackward: async (details: MediaSessionActionDetails) => {
+        const skipTime = details.seekOffset || 10
+        const newTime = Math.max(0, currentTime.value - skipTime)
+        console.log('[MediaSession] Seek backward action triggered:', skipTime)
+        seekTo(newTime)
+      }
+    }
+
+    mediaSessionManager = new MediaSessionManager(config, callbacks)
+    return mediaSessionManager
+  }
 
   // Playback controls
   const play = async () => {
@@ -149,20 +213,6 @@ export const useAudioPlayer = () => {
   const isFirstVerse = computed(() => currentTime.value <= 10)
   const isLastVerse = computed(() => currentTime.value >= (duration.value - 10))
 
-  // Platform detection for MediaSession API
-  const createPlatformDetector = () => {
-    if (!import.meta.client) return { isiOS: false, isAndroid: false, isSafari: false, isMobile: false, isPWA: false }
-
-    const userAgent = navigator.userAgent
-    return {
-      isiOS: /iPad|iPhone|iPod/.test(userAgent),
-      isAndroid: /Android/.test(userAgent),
-      isSafari: /Safari/.test(userAgent) && !/Chrome/.test(userAgent),
-      isMobile: /Mobi|Android/i.test(userAgent),
-      isPWA: window.matchMedia('(display-mode: standalone)').matches
-    }
-  }
-
   // Background-aware mode handling for MediaSession
   const handleBackgroundNext = async () => {
     // Use Web Locks to prevent the browser from suspending the script during track transition
@@ -179,154 +229,291 @@ export const useAudioPlayer = () => {
   const executeNextTrackLogic = async () => {
     console.log('[MediaSession] Background next track triggered, mode:', playerMode.value)
 
-    // Update MediaSession state to indicate processing
-    if (import.meta.client && 'mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = 'playing'
+    if (!trackTransitionManager || !currentSurah.value || !currentReciter.value) {
+      console.warn('[MediaSession] Missing transition manager or track info')
+      return
     }
 
     try {
+      let transitionContext: TrackTransitionContext | null = null
+
+      // Create transition context based on playback mode
       switch (playerMode.value) {
         case 'shuffle':
-          console.log('[MediaSession] Executing shuffle mode')
-          await playRandomSurah()
+          console.log('[MediaSession] Executing shuffle mode with AndroidTrackTransitionManager')
+          transitionContext = await trackTransitionManager.handleShuffleTransition(
+            currentSurah.value,
+            currentReciter.value
+          )
           break
         case 'autoNext':
-          console.log('[MediaSession] Executing autoNext mode')
-          await playNextSurah()
+          console.log('[MediaSession] Executing autoNext mode with AndroidTrackTransitionManager')
+          transitionContext = await trackTransitionManager.handleSequentialTransition(
+            currentSurah.value,
+            currentReciter.value,
+            'next'
+          )
           break
         case 'loop':
-          console.log('[MediaSession] Executing loop mode')
-          seekTo(0)
-          await play()
+          console.log('[MediaSession] Executing loop mode with AndroidTrackTransitionManager')
+          transitionContext = await trackTransitionManager.handleLoopTransition(
+            currentSurah.value,
+            currentReciter.value
+          )
           break
         case 'none':
         default:
-          console.log('[MediaSession] Default: playing next surah')
-          await playNextSurah()
+          console.log('[MediaSession] Default: playing next surah with AndroidTrackTransitionManager')
+          transitionContext = await trackTransitionManager.handleSequentialTransition(
+            currentSurah.value,
+            currentReciter.value,
+            'next'
+          )
           break
+      }
+
+      if (transitionContext) {
+        // Execute the transition
+        const result = await trackTransitionManager.executeTransition(transitionContext)
+
+        if (result.success) {
+          // Load the new track
+          if (transitionContext.playbackMode === 'loop') {
+            // For loop mode, just seek to beginning and play
+            seekTo(0)
+            await play()
+          } else {
+            // Load new track
+            await loadAudio(transitionContext.nextTrack.surahId, transitionContext.nextTrack.reciterId)
+            await play()
+          }
+
+          // Update metadata callback if set
+          if (onAutoPlayMetadataUpdate) {
+            onAutoPlayMetadataUpdate(transitionContext.nextTrack.surahId, transitionContext.nextTrack.reciterId)
+          }
+        } else {
+          console.error('[MediaSession] Track transition failed:', result.error)
+
+          // Try recovery before fallback
+          const recoverySuccess = await handleMediaSessionError('action_handler_failed', {
+            source: 'track_transition_failure',
+            playbackMode: playerMode.value,
+            error: result.error
+          })
+
+          if (!recoverySuccess) {
+            // Fallback to simple transition
+            await executeSimpleTransition()
+          } else {
+            // Retry the transition after recovery
+            console.log('[MediaSession] Retrying transition after recovery')
+            const retryResult = await trackTransitionManager.executeTransition(transitionContext)
+            if (!retryResult.success) {
+              await executeSimpleTransition()
+            }
+          }
+        }
+      } else {
+        console.warn('[MediaSession] Failed to create transition context')
+        await executeSimpleTransition()
       }
     } catch (error) {
       console.error('[MediaSession] Background progression failed:', error)
       // Update MediaSession to indicate error/pause state
-      if (import.meta.client && 'mediaSession' in navigator) {
-        navigator.mediaSession.playbackState = 'paused'
+      if (mediaSessionManager) {
+        mediaSessionManager.updatePlaybackState('paused')
       }
     }
   }
 
-  const handleBackgroundPrevious = () => {
-    console.log('[MediaSession] Background previous track triggered, mode:', playerMode.value)
+  // Fallback simple transition for when AndroidTrackTransitionManager fails
+  const executeSimpleTransition = async () => {
+    console.log('[MediaSession] Executing simple fallback transition')
+
     switch (playerMode.value) {
       case 'shuffle':
-        playRandomSurah()
+        await playRandomSurah()
         break
       case 'autoNext':
-        playPreviousSurah()
+        await playNextSurah()
         break
       case 'loop':
         seekTo(0)
-        play()
+        await play()
         break
       case 'none':
       default:
-        // Default to previous surah for better UX
-        playPreviousSurah()
+        await playNextSurah()
         break
     }
   }
 
-  // iOS-specific MediaSession setup (no seek + track navigation conflict)
-  const setupiOSMediaSession = () => {
-    const actionHandlers = [
-      ['play', () => play()],
-      ['pause', () => pause()],
-      ['nexttrack', handleBackgroundNext],
-      ['previoustrack', handleBackgroundPrevious]
-      // Note: No seek handlers due to iOS Safari conflict
-    ]
+  const handleBackgroundPrevious = async () => {
+    console.log('[MediaSession] Background previous track triggered, mode:', playerMode.value)
 
-    // Set handlers after audio starts playing (iOS requirement)
-    const setHandlersAfterPlay = () => {
-      for (const [action, handler] of actionHandlers) {
-        try {
-          navigator.mediaSession.setActionHandler(action as MediaSessionAction, handler as MediaSessionActionHandler)
-          console.log(`[MediaSession iOS] Set handler for ${action}`)
-        } catch (error) {
-          console.warn(`[MediaSession iOS] Action "${action}" not supported:`, error)
-        }
+    if (!trackTransitionManager || !currentSurah.value || !currentReciter.value) {
+      console.warn('[MediaSession] Missing transition manager or track info for previous')
+      return
+    }
+
+    try {
+      let transitionContext: TrackTransitionContext | null = null
+
+      switch (playerMode.value) {
+        case 'shuffle':
+          // For shuffle, previous also means random
+          transitionContext = await trackTransitionManager.handleShuffleTransition(
+            currentSurah.value,
+            currentReciter.value
+          )
+          break
+        case 'autoNext':
+          transitionContext = await trackTransitionManager.handleSequentialTransition(
+            currentSurah.value,
+            currentReciter.value,
+            'previous'
+          )
+          break
+        case 'loop':
+          transitionContext = await trackTransitionManager.handleLoopTransition(
+            currentSurah.value,
+            currentReciter.value
+          )
+          break
+        case 'none':
+        default:
+          // Default to previous surah for better UX
+          transitionContext = await trackTransitionManager.handleSequentialTransition(
+            currentSurah.value,
+            currentReciter.value,
+            'previous'
+          )
+          break
       }
-    }
 
-    // Listen for playing event to set handlers (iOS timing fix)
-    if (currentHowl.value) {
-      currentHowl.value.once('play', setHandlersAfterPlay)
-    }
+      if (transitionContext) {
+        // Execute the transition
+        const result = await trackTransitionManager.executeTransition(transitionContext)
 
-    return setHandlersAfterPlay
-  }
+        if (result.success) {
+          // Load the new track
+          if (transitionContext.playbackMode === 'loop') {
+            // For loop mode, just seek to beginning and play
+            seekTo(0)
+            await play()
+          } else {
+            // Load new track
+            await loadAudio(transitionContext.nextTrack.surahId, transitionContext.nextTrack.reciterId)
+            await play()
+          }
 
-  // Standard MediaSession setup (Android/Desktop - full feature support)
-  const setupStandardMediaSession = () => {
-    const actionHandlers = [
-      ['play', () => play()],
-      ['pause', () => pause()],
-      ['nexttrack', handleBackgroundNext],
-      ['previoustrack', handleBackgroundPrevious],
-      ['seekbackward', (details: MediaSessionActionDetails) => {
-        const skipTime = details.seekOffset || 10
-        const newTime = Math.max(0, currentTime.value - skipTime)
-        seekTo(newTime)
-      }],
-      ['seekforward', (details: MediaSessionActionDetails) => {
-        const skipTime = details.seekOffset || 10
-        const newTime = Math.min(duration.value, currentTime.value + skipTime)
-        seekTo(newTime)
-      }],
-      ['seekto', (details: MediaSessionActionDetails) => {
-        if (details.seekTime !== undefined) {
-          seekTo(details.seekTime)
+          // Update metadata callback if set
+          if (onAutoPlayMetadataUpdate) {
+            onAutoPlayMetadataUpdate(transitionContext.nextTrack.surahId, transitionContext.nextTrack.reciterId)
+          }
+        } else {
+          console.error('[MediaSession] Previous track transition failed:', result.error)
+
+          // Try recovery before fallback
+          const recoverySuccess = await handleMediaSessionError('action_handler_failed', {
+            source: 'previous_track_transition_failure',
+            playbackMode: playerMode.value,
+            error: result.error
+          })
+
+          if (!recoverySuccess) {
+            // Fallback to simple transition
+            await executeSimplePreviousTransition()
+          } else {
+            // Retry the transition after recovery
+            console.log('[MediaSession] Retrying previous transition after recovery')
+            const retryResult = await trackTransitionManager.executeTransition(transitionContext)
+            if (!retryResult.success) {
+              await executeSimplePreviousTransition()
+            }
+          }
         }
-      }]
-    ]
-
-    for (const [action, handler] of actionHandlers) {
-      try {
-        navigator.mediaSession.setActionHandler(action as MediaSessionAction, handler as MediaSessionActionHandler)
-        console.log(`[MediaSession Standard] Set handler for ${action}`)
-      } catch (error) {
-        console.warn(`[MediaSession Standard] Action "${action}" not supported:`, error)
+      } else {
+        console.warn('[MediaSession] Failed to create previous transition context')
+        await executeSimplePreviousTransition()
       }
+    } catch (error) {
+      console.error('[MediaSession] Background previous failed:', error)
+      await executeSimplePreviousTransition()
     }
   }
 
-  // Initialize MediaSession API for native OS controls with platform-specific setup
-  const initMediaSession = () => {
-    if (!import.meta.client || !('mediaSession' in navigator)) return
+  // Fallback simple previous transition
+  const executeSimplePreviousTransition = async () => {
+    console.log('[MediaSession] Executing simple fallback previous transition')
 
-    const platform = createPlatformDetector()
-    console.log('[MediaSession] Detected platform:', platform)
-
-    if (platform.isiOS) {
-      console.log('[MediaSession] Using iOS-specific setup')
-      return setupiOSMediaSession()
-    } else {
-      console.log('[MediaSession] Using standard setup')
-      setupStandardMediaSession()
-      return null
+    switch (playerMode.value) {
+      case 'shuffle':
+        await playRandomSurah()
+        break
+      case 'autoNext':
+        await playPreviousSurah()
+        break
+      case 'loop':
+        seekTo(0)
+        await play()
+        break
+      case 'none':
+      default:
+        await playPreviousSurah()
+        break
     }
   }
 
-  // Update MediaSession metadata with cover image
+  // Initialize MediaSession using MediaSessionManager
+  const initMediaSession = async () => {
+    if (!import.meta.client) return
+
+    try {
+      const manager = initializeMediaSessionManager()
+      if (manager) {
+        await manager.initialize()
+        console.log('[useAudioPlayer] MediaSessionManager initialized successfully')
+
+        // Initialize PlaybackStateManager
+        playbackStateManager = new PlaybackStateManager(manager)
+
+        // Initialize AndroidTrackTransitionManager
+        const androidConfig = AndroidTrackTransitionManager.createAndroidConfiguration()
+        trackTransitionManager = new AndroidTrackTransitionManager(
+          manager,
+          playbackStateManager,
+          androidConfig
+        )
+
+        // Initialize SessionRecoveryService
+        sessionRecoveryService = new SessionRecoveryService(manager, {
+          maxRecoveryAttempts: 3,
+          recoveryTimeoutMs: 5000,
+          healthCheckIntervalMs: 15000,
+          enableFallbackMode: true
+        })
+
+        console.log('[useAudioPlayer] Track transition manager and recovery service initialized')
+      }
+    } catch (error) {
+      console.error('[useAudioPlayer] Failed to initialize MediaSessionManager:', error)
+    }
+  }
+
+  // Update MediaSession metadata using MediaSessionManager
   const updateMediaSessionMetadata = (surahName: string, reciterName: string) => {
-    if (!import.meta.client || !('mediaSession' in navigator)) return
+    if (!mediaSessionManager) return
 
-    navigator.mediaSession.metadata = new MediaMetadata({
+    // Update metadata first (Web.dev best practice)
+    mediaSessionManager.updateMetadata({
       title: surahName,
       artist: reciterName,
       album: 'อัลกุรอาน - Al-Quran',
       artwork: [
         {
-          src: '/cover.jpg', // Use the cover image from public folder
+          src: '/cover.jpg',
           sizes: '512x512',
           type: 'image/jpeg'
         },
@@ -338,26 +525,19 @@ export const useAudioPlayer = () => {
       ]
     })
 
-    navigator.mediaSession.playbackState = isPlaying.value ? 'playing' : 'paused'
+    // Update playback state after metadata (Web.dev recommendation)
+    mediaSessionManager.updatePlaybackState(isPlaying.value ? 'playing' : 'paused')
   }
 
-  // Update MediaSession position state for seeking
+  // Update MediaSession position state using MediaSessionManager
   const updateMediaSessionPositionState = () => {
-    if (!import.meta.client || !('mediaSession' in navigator)) return
+    if (!mediaSessionManager) return
 
-    if (!isFinite(duration.value) || !isFinite(currentTime.value) || !isFinite(playbackRate.value)) {
-      return
-    }
-
-    try {
-      navigator.mediaSession.setPositionState({
-        duration: duration.value,
-        playbackRate: playbackRate.value,
-        position: currentTime.value
-      })
-    } catch (error) {
-      console.warn('Failed to update MediaSession position state:', error)
-    }
+    mediaSessionManager.updatePositionState({
+      duration: duration.value,
+      playbackRate: playbackRate.value,
+      position: currentTime.value
+    })
   }
 
   // Get audio URL for both environments
@@ -421,7 +601,7 @@ export const useAudioPlayer = () => {
         }
       }
 
-      // Get audio URL (handles dev/production environments)!
+      // Get audio URL (handles dev/production environments)
       const audioUrl = await getAudioUrl(surahId, reciterId)
 
       // Update the audio file URL
@@ -431,8 +611,6 @@ export const useAudioPlayer = () => {
 
       // Detect network type for optimization
       networkType.value = detectNetworkType()
-
-      // Note: Audio prefetching removed with Service Worker cleanup
 
       // Create new Howl instance optimized for large file streaming
       const howl = new Howl({
@@ -461,10 +639,18 @@ export const useAudioPlayer = () => {
 
           console.log('[HowlerPlayer] Audio loaded successfully, duration:', duration.value)
         },
-        onloaderror: (id, loadError) => {
+        onloaderror: async (id, loadError) => {
           console.error('[HowlerPlayer] Load error:', loadError)
           error.value = 'ไม่พบไฟล์เสียงสำหรับซูเราะฮฺนี้ กรุณาลองซูเราะฮฺอื่น'
           isLoading.value = false
+
+          // Check if this might be related to media session issues
+          await handleMediaSessionError('metadata_update_failed', {
+            source: 'audio_load_error',
+            surahId: currentSurah.value,
+            reciterId: currentReciter.value,
+            error: loadError
+          })
         },
         onplay: () => {
           isPlaying.value = true
@@ -473,10 +659,17 @@ export const useAudioPlayer = () => {
           // Acquire Wake Lock to prevent sleep during playback
           acquireWakeLock()
 
-          // Update MediaSession
-          if (import.meta.client && 'mediaSession' in navigator) {
-            navigator.mediaSession.playbackState = 'playing'
+          // Update MediaSession using MediaSessionManager
+          if (mediaSessionManager) {
+            mediaSessionManager.updatePlaybackState('playing')
             updateMediaSessionPositionState()
+
+            // Start position updates for proper lock screen display
+            mediaSessionManager.startPositionUpdates(() => ({
+              duration: duration.value,
+              position: currentTime.value,
+              playbackRate: playbackRate.value
+            }))
           }
 
           console.log('[HowlerPlayer] Playback started')
@@ -487,9 +680,10 @@ export const useAudioPlayer = () => {
           // Release Wake Lock on pause
           releaseWakeLock()
 
-          // Update MediaSession
-          if (import.meta.client && 'mediaSession' in navigator) {
-            navigator.mediaSession.playbackState = 'paused'
+          // Update MediaSession using MediaSessionManager
+          if (mediaSessionManager) {
+            mediaSessionManager.updatePlaybackState('paused')
+            mediaSessionManager.stopPositionUpdates()
           }
 
           // Save current state to localStorage as the single source of truth on pause
@@ -507,10 +701,10 @@ export const useAudioPlayer = () => {
 
           console.log('[HowlerPlayer] Triggering handleAudioEnd()')
 
-          // CRITICAL: Update MediaSession playbackState BEFORE calling handleAudioEnd
-          // This tells the OS that the track ended and triggers background auto-progression
-          if (import.meta.client && 'mediaSession' in navigator) {
-            navigator.mediaSession.playbackState = 'paused'
+          // Update MediaSession using MediaSessionManager (Web.dev best practice)
+          if (mediaSessionManager) {
+            mediaSessionManager.updatePlaybackState('paused')
+            mediaSessionManager.stopPositionUpdates()
           }
 
           await handleAudioEnd()
@@ -523,30 +717,44 @@ export const useAudioPlayer = () => {
           // Release Wake Lock on stop
           releaseWakeLock()
 
+          // Update MediaSession using MediaSessionManager
+          if (mediaSessionManager) {
+            mediaSessionManager.updatePlaybackState('none')
+            mediaSessionManager.stopPositionUpdates()
+          }
+
           console.log('[HowlerPlayer] Playback stopped')
         },
-        onplayerror: (id, playError) => {
+        onplayerror: async (id, playError) => {
           console.error('[HowlerPlayer] Play error:', playError)
           error.value = 'เกิดข้อผิดพลาดในการเล่นเสียง กรุณาลองใหม่'
           isPlaying.value = false
+
+          // Check if this might be related to media session issues
+          const recoverySuccess = await handleMediaSessionError('playback_state_error', {
+            source: 'audio_play_error',
+            surahId: currentSurah.value,
+            reciterId: currentReciter.value,
+            error: playError
+          })
 
           // Handle unlock requirement on mobile
           howl.once('unlock', () => {
             howl.play()
           })
+
+          // If recovery failed, update MediaSession state
+          if (!recoverySuccess && mediaSessionManager) {
+            mediaSessionManager.updatePlaybackState('paused')
+          }
         }
       })
 
       // Store the Howl instance
       currentHowl.value = howl
 
-      // Reinitialize MediaSession handlers for new audio (especially important for iOS)
-      const platform = createPlatformDetector()
-      if (platform.isiOS) {
-        // For iOS, set up handlers to be applied when audio starts playing
-        setupiOSMediaSession()
-      }
-      // Note: For non-iOS platforms, handlers are already set during initMediaSession
+      // MediaSession handlers are already registered during initialization
+      // No need to re-register for each track (Web.dev best practice)
 
       // Reset saved time tracker for new audio
       lastSavedTime = 0
@@ -598,8 +806,6 @@ export const useAudioPlayer = () => {
       await play()
     }
   }
-
-
 
   // Seeking
   const seekTo = (seconds: number) => {
@@ -698,8 +904,8 @@ export const useAudioPlayer = () => {
     } else {
       console.log('[HowlerPlayer] No auto-progression mode active')
       // Update MediaSession to indicate no further action
-      if (import.meta.client && 'mediaSession' in navigator) {
-        navigator.mediaSession.playbackState = 'none'
+      if (mediaSessionManager) {
+        mediaSessionManager.updatePlaybackState('none')
       }
     }
   }
@@ -814,16 +1020,15 @@ export const useAudioPlayer = () => {
     onAutoPlayMetadataUpdate = callback
   }
 
-  // Update MediaSession metadata for current track (fallback method)
+  // Update MediaSession metadata for current track using MediaSessionManager
   const updateMediaSessionForCurrentTrack = () => {
-    if (!import.meta.client || !('mediaSession' in navigator)) return
-    if (!currentSurah.value || !currentReciter.value) return
+    if (!mediaSessionManager || !currentSurah.value || !currentReciter.value) return
 
     // Simple metadata update with basic info
     const surahName = `ซูเราะฮ์ ${currentSurah.value}`
     const reciterName = `ภาษาไทยโดย ${currentReciter.value}`
 
-    navigator.mediaSession.metadata = new MediaMetadata({
+    mediaSessionManager.updateMetadata({
       title: surahName,
       artist: reciterName,
       album: 'อัลกุรอานพร้อมความหมายภาษาไทย',
@@ -872,31 +1077,91 @@ export const useAudioPlayer = () => {
     localStorage.updateShowTranslation(newValue)
   })
 
+  // Handle media session errors with recovery
+  const handleMediaSessionError = async (errorType: MediaSessionError['type'], context: Record<string, any> = {}) => {
+    if (!sessionRecoveryService) {
+      console.warn('[useAudioPlayer] SessionRecoveryService not available for error handling')
+      return false
+    }
+
+    console.log(`[useAudioPlayer] Handling media session error: ${errorType}`, context)
+
+    // Check if session failure is detected
+    const sessionFailed = sessionRecoveryService.detectSessionFailure()
+
+    if (sessionFailed) {
+      console.log('[useAudioPlayer] Session failure detected, attempting recovery')
+
+      // Attempt automatic recovery
+      const recoverySuccess = await sessionRecoveryService.attemptRecovery()
+
+      if (recoverySuccess) {
+        console.log('[useAudioPlayer] Media session recovery successful')
+
+        // Update UI to show recovery success
+        if (error.value?.includes('MediaSession')) {
+          error.value = null
+        }
+
+        return true
+      } else {
+        console.error('[useAudioPlayer] Media session recovery failed')
+
+        // Show user notification about recovery failure
+        error.value = 'การเชื่อมต่อระบบเสียงมีปัญหา กรุณาลองใหม่หรือรีเฟรชหน้าเว็บ'
+
+        return false
+      }
+    }
+
+    return true // No recovery needed
+  }
+
+  // Check media session health periodically
+  const startMediaSessionHealthCheck = (): ReturnType<typeof setInterval> | null => {
+    if (!sessionRecoveryService || !import.meta.client) return null
+
+    const interval = setInterval(async () => {
+      if (!sessionRecoveryService) {
+        clearInterval(interval)
+        return
+      }
+
+      // Only check if we're currently playing
+      if (!isPlaying.value) return
+
+      const sessionFailed = sessionRecoveryService.detectSessionFailure()
+
+      if (sessionFailed) {
+        console.warn('[useAudioPlayer] Health check detected session failure')
+        await handleMediaSessionError('session_lost', {
+          source: 'health_check',
+          isPlaying: isPlaying.value,
+          currentSurah: currentSurah.value
+        })
+      }
+    }, 15000) // Check every 15 seconds
+
+    return interval
+  }
+
   // Clear error state and enable retry
   const clearError = () => {
     error.value = null
     isLoading.value = false
-  }
 
-  // Cleanup
-  const cleanup = () => {
-    if (currentHowl.value) {
-      currentHowl.value.unload()
-      currentHowl.value = null
-      soundId.value = null
+    // Reset recovery state if user manually clears error
+    if (sessionRecoveryService) {
+      sessionRecoveryService.resetRecoveryState()
     }
-    // Ensure wake lock is released on cleanup
-    releaseWakeLock()
   }
 
-  // Background/visibility state management for audio continuation
+  // Setup visibility handling for proper MediaSession management
   const setupVisibilityHandling = () => {
     if (!import.meta.client) return
 
-    // Handle page visibility changes for background audio
     document.addEventListener('visibilitychange', () => {
       const isHidden = document.hidden
-      console.log('[HowlerPlayer] Page visibility changed, hidden:', isHidden)
 
       // Re-acquire wake lock if document becomes visible and we are still playing
       if (!isHidden && isPlaying.value && !wakeLock) {
@@ -904,11 +1169,11 @@ export const useAudioPlayer = () => {
         acquireWakeLock()
       }
 
-      if (import.meta.client && 'mediaSession' in navigator) {
+      if (mediaSessionManager) {
         // Ensure MediaSession stays active when page is hidden
         if (isHidden && isPlaying.value) {
           console.log('[HowlerPlayer] Page hidden while playing, ensuring MediaSession active')
-          navigator.mediaSession.playbackState = 'playing'
+          mediaSessionManager.updatePlaybackState('playing')
         }
       }
     })
@@ -916,28 +1181,82 @@ export const useAudioPlayer = () => {
     // Handle page lifecycle events for better mobile compatibility
     window.addEventListener('pagehide', () => {
       console.log('[HowlerPlayer] Page hide event - maintaining audio state')
-      if (isPlaying.value && import.meta.client && 'mediaSession' in navigator) {
-        navigator.mediaSession.playbackState = 'playing'
+      if (isPlaying.value && mediaSessionManager) {
+        mediaSessionManager.updatePlaybackState('playing')
       }
     })
 
     window.addEventListener('pageshow', () => {
       console.log('[HowlerPlayer] Page show event - syncing audio state')
-      if (isPlaying.value && import.meta.client && 'mediaSession' in navigator) {
-        navigator.mediaSession.playbackState = 'playing'
+      if (isPlaying.value && mediaSessionManager) {
+        mediaSessionManager.updatePlaybackState('playing')
       }
     })
   }
 
-  // Initialize MediaSession and background handling on client
-  onMounted(() => {
+  // Cleanup
+  const cleanup = () => {
+    // Stop health check
+    if (healthCheckInterval) {
+      clearInterval(healthCheckInterval)
+      healthCheckInterval = null
+    }
+
+    // Cleanup Howl instance
+    if (currentHowl.value) {
+      currentHowl.value.unload()
+      currentHowl.value = null
+      soundId.value = null
+    }
+
+    // Release wake lock
+    releaseWakeLock()
+
+    // Cleanup AndroidTrackTransitionManager
+    if (trackTransitionManager) {
+      trackTransitionManager.cleanup()
+      trackTransitionManager = null
+    }
+
+    // Cleanup PlaybackStateManager
+    if (playbackStateManager) {
+      playbackStateManager.cleanup()
+      playbackStateManager = null
+    }
+
+    // Cleanup SessionRecoveryService
+    if (sessionRecoveryService) {
+      sessionRecoveryService.resetRecoveryState()
+      sessionRecoveryService = null
+    }
+
+    // Cleanup MediaSession
+    if (mediaSessionManager) {
+      mediaSessionManager.cleanup()
+      mediaSessionManager = null
+    }
+
+    console.log('[HowlerPlayer] Cleanup complete')
+  }
+
+  // Store health check interval for cleanup
+  let healthCheckInterval: ReturnType<typeof setInterval> | null = null
+
+  // Initialize MediaSession on client
+  onMounted(async () => {
     if (import.meta.client) {
-      initMediaSession()
+      await initMediaSession()
       setupVisibilityHandling()
+
+      // Start health monitoring
+      healthCheckInterval = startMediaSessionHealthCheck()
     }
   })
 
-
+  // Cleanup on unmount
+  onUnmounted(() => {
+    cleanup()
+  })
 
   return {
     // State
@@ -1010,6 +1329,18 @@ export const useAudioPlayer = () => {
     updateCurrentState: localStorage.updateCurrentState,
 
     // Utility functions
-    selectRandomSurahFromList
+    selectRandomSurahFromList,
+
+    // Error recovery functions
+    getRecoveryStatus: () => sessionRecoveryService?.getRecoveryStats() || null,
+    isRecoveryInProgress: () => sessionRecoveryService?.isRecoveryInProgress() || false,
+    isFallbackModeActive: () => sessionRecoveryService?.isFallbackModeActive() || false,
+    manualRecovery: async () => {
+      if (sessionRecoveryService) {
+        sessionRecoveryService.resetRecoveryState()
+        return await handleMediaSessionError('session_lost', { source: 'manual_recovery' })
+      }
+      return false
+    }
   }
 }
