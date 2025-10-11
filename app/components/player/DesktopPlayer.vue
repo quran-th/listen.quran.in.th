@@ -48,9 +48,10 @@
             <span class="text-sm text-slate-500 dark:text-slate-400">{{ formatTimeWithHours(currentTime) || '0:00' }}</span>
             <span class="text-sm text-slate-500 dark:text-slate-400">{{ getCurrentSurahTotalDuration() || formatTimeWithHours(duration) || '0:00' }}</span>
           </div>
-          <div class="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full cursor-pointer" @click="seekToClick">
+          <div class="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full cursor-pointer" @click="handleSeekToClick">
             <div
-class="h-full bg-gradient-to-r from-[rgb(191,179,147)] to-[rgb(171,159,127)] dark:from-[rgb(191,179,147)] dark:to-[rgb(171,159,127)] rounded-full transition-all duration-300"
+              class="h-full bg-gradient-to-r from-[rgb(191,179,147)] to-[rgb(171,159,127)] dark:from-[rgb(191,179,147)] dark:to-[rgb(171,159,127)] rounded-full"
+              :class="{ 'transition-all duration-300': !isSeeking }"
               :style="{ width: correctProgress + '%' }" />
           </div>
         </div>
@@ -186,7 +187,25 @@ interface Props {
   formatTimeWithHours: (seconds: number) => string
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
+
+// Local seeking state to disable transitions during seek
+const isSeeking = ref(false)
+
+// Enhanced seek to click with smooth animation handling
+const handleSeekToClick = async (event: MouseEvent) => {
+  // Disable transitions during seek
+  isSeeking.value = true
+  
+  // Perform the seek
+  props.seekToClick(event)
+  
+  // Re-enable transitions after a short delay
+  await nextTick()
+  setTimeout(() => {
+    isSeeking.value = false
+  }, 50)
+}
 </script>
 
 <style scoped>

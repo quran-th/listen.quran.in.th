@@ -95,9 +95,10 @@ v-if="!isLoading && !error" :name="isPlaying ? 'i-heroicons-pause' : 'i-heroicon
           <span class="text-white/60 text-xs">{{ getCurrentSurahTotalDuration() || formatTimeWithHours(duration) || '0:00'
             }}</span>
         </div>
-        <div class="w-full h-1 bg-white/20 rounded-full cursor-pointer" @click="seekToClick">
+        <div class="w-full h-1 bg-white/20 rounded-full cursor-pointer" @click="handleSeekToClick">
           <div
-class="h-full bg-white rounded-full transition-all duration-300"
+            class="h-full bg-white rounded-full"
+            :class="{ 'transition-all duration-300': !isSeeking }"
             :style="{ width: correctProgress + '%' }" />
         </div>
       </div>
@@ -169,6 +170,24 @@ const {
   formatTimeWithHours,
   clearError
 } = useAppIntegrated()
+
+// Local seeking state to disable transitions during seek
+const isSeeking = ref(false)
+
+// Enhanced seek to click with smooth animation handling
+const handleSeekToClick = async (event: MouseEvent) => {
+  // Disable transitions during seek
+  isSeeking.value = true
+  
+  // Perform the seek
+  seekToClick(event)
+  
+  // Re-enable transitions after a short delay
+  await nextTick()
+  setTimeout(() => {
+    isSeeking.value = false
+  }, 50)
+}
 
 // Computed property to determine current state and animation direction
 const currentStateInfo = computed(() => {

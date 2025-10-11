@@ -118,10 +118,11 @@
           <div class="relative">
             <div
               class="w-full h-2 bg-slate-300 dark:bg-slate-600 rounded-full cursor-pointer"
-              @click="seekToClick"
+              @click="handleSeekToClick"
             >
               <div
-                class="h-full bg-slate-800 dark:bg-slate-200 rounded-full transition-all duration-300"
+                class="h-full bg-slate-800 dark:bg-slate-200 rounded-full"
+                :class="{ 'transition-all duration-300': !isSeeking }"
                 :style="{ width: correctProgress + '%' }"
               />
             </div>
@@ -305,6 +306,24 @@ const {
   formatTimeWithHours,
   clearError
 } = useAppIntegrated()
+
+// Local seeking state to disable transitions during seek
+const isSeeking = ref(false)
+
+// Enhanced seek to click with smooth animation handling
+const handleSeekToClick = async (event: MouseEvent) => {
+  // Disable transitions during seek
+  isSeeking.value = true
+  
+  // Perform the seek
+  seekToClick(event)
+  
+  // Re-enable transitions after a short delay
+  await nextTick()
+  setTimeout(() => {
+    isSeeking.value = false
+  }, 50)
+}
 
 // Rotating display state management
 const rotatingDisplayMode = ref<'surah-info' | 'reciter-name' | 'reciter-name-th'>('surah-info')

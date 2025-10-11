@@ -26,9 +26,10 @@
         </button>
 
         <!-- Progress Bar -->
-        <div class="w-32 h-1 bg-white/20 rounded-full relative cursor-pointer" @click="seekToClick">
+        <div class="w-32 h-1 bg-white/20 rounded-full relative cursor-pointer" @click="handleSeekToClick">
           <div
-class="h-full bg-white rounded-full transition-all duration-100"
+            class="h-full bg-white rounded-full"
+            :class="{ 'transition-all duration-100': !isSeeking }"
             :style="{ width: correctProgress + '%' }" />
         </div>
       </div>
@@ -55,4 +56,22 @@ const {
   getCurrentSurahName,
   formatTimeWithHours
 } = useAppIntegrated()
+
+// Local seeking state to disable transitions during seek
+const isSeeking = ref(false)
+
+// Enhanced seek to click with smooth animation handling
+const handleSeekToClick = async (event: MouseEvent) => {
+  // Disable transitions during seek
+  isSeeking.value = true
+  
+  // Perform the seek
+  seekToClick(event)
+  
+  // Re-enable transitions after a short delay
+  await nextTick()
+  setTimeout(() => {
+    isSeeking.value = false
+  }, 50)
+}
 </script>
