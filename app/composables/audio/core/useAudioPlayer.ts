@@ -6,6 +6,10 @@ import { AndroidTrackTransitionManager, type TrackTransitionContext, type Playba
 import { PlaybackStateManager } from '../managers/PlaybackStateManager'
 import { SessionRecoveryService, type MediaSessionError } from '../recovery/SessionRecoveryService'
 
+// Import utility functions
+import { formatTime, detectNetworkType, getAudioUrl, selectRandomSurahFromList } from '../utils/audioUtils'
+import { acquireWakeLock, releaseWakeLock } from '../utils/wakeLockUtils'
+
 export const useAudioPlayer = () => {
   const localStorage = useLocalStorage()
 
@@ -161,51 +165,9 @@ export const useAudioPlayer = () => {
   // Network type detection (preserved from original)
   const networkType = ref<'cellular' | 'wifi' | 'unknown'>('unknown')
 
-  const detectNetworkType = () => {
-    if (!import.meta.client || !('connection' in navigator)) return 'unknown'
+  // detectNetworkType is now imported from utils
 
-    const connection = (navigator as { connection?: { effectiveType?: string } }).connection
-    if (!connection) return 'unknown'
-
-    const cellularTypes = ['slow-2g', '2g', '3g']
-    if (connection.effectiveType && cellularTypes.includes(connection.effectiveType)) {
-      return 'cellular'
-    }
-
-    return 'wifi'
-  }
-
-  // Screen Wake Lock management
-  const acquireWakeLock = async () => {
-    if (import.meta.client && 'wakeLock' in navigator) {
-      try {
-        wakeLock = await navigator.wakeLock.request('screen')
-        console.log('[WakeLock] Acquired')
-        // Handle release on visibility change (e.g., user switches tabs)
-        wakeLock.addEventListener('release', () => {
-          console.log('[WakeLock] Released by browser')
-          wakeLock = null
-        })
-      } catch (err: unknown) {
-        const error = err as Error
-        console.error(`[WakeLock] Failed to acquire: ${error.name}, ${error.message}`)
-        wakeLock = null
-      }
-    }
-  }
-
-  const releaseWakeLock = async () => {
-    if (import.meta.client && wakeLock) {
-      try {
-        await wakeLock.release()
-        console.log('[WakeLock] Released programmatically')
-        wakeLock = null
-      } catch (err: unknown) {
-        const error = err as Error
-        console.error(`[WakeLock] Failed to release: ${error.name}, ${error.message}`)
-      }
-    }
-  }
+  // Wake lock functions are now imported from utils
 
   // Computed properties
   const progress = computed(() => {
@@ -638,13 +600,7 @@ export const useAudioPlayer = () => {
     })
   }
 
-  // Get audio URL for both environments
-  const getAudioUrl = async (surahId: number, reciterId: number): Promise<string> => {
-    const paddedReciterId = reciterId.toString().padStart(3, '0')
-    const paddedSurahId = surahId.toString().padStart(3, '0')
-
-    return `/api/audio/${paddedReciterId}/${paddedSurahId}`
-  }
+  // getAudioUrl is now imported from utils
 
   // Load audio metadata from reciter-specific surah data via API
   const loadAudioMetadata = async (surahId: number, reciterId: number): Promise<AudioMetadata | null> => {
@@ -1113,17 +1069,7 @@ export const useAudioPlayer = () => {
     }
   }
 
-  // Select random surah from available surahs list when current surah is null
-  const selectRandomSurahFromList = (surahs: readonly { readonly id: number }[]) => {
-    if (!surahs.length) return null
-
-    const randomIndex = Math.floor(Math.random() * surahs.length)
-    const selectedSurahId = surahs[randomIndex]?.id ?? 1
-
-    console.log(`🎲 No current surah found - selecting random surah: ${selectedSurahId} from ${surahs.length} available surahs`)
-
-    return selectedSurahId
-  }
+  // selectRandomSurahFromList is now imported from utils
 
   // Play next sequential surah
   const playNextSurah = async () => {
@@ -1282,12 +1228,7 @@ export const useAudioPlayer = () => {
     return interval
   }
 
-  // Format time helper
-  const formatTime = (seconds: number): string => {
-    const mins = Math.floor(seconds / 60)
-    const secs = Math.floor(seconds % 60)
-    return `${mins}:${secs.toString().padStart(2, '0')}`
-  }
+  // formatTime is now imported from utils
 
   // Functions to set player mode (ensuring only one is active)
   const setPlayerMode = (mode: 'autoNext' | 'shuffle' | 'loop' | 'none') => {

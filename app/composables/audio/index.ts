@@ -3,6 +3,10 @@ export { useAudioPlayer } from './core/useAudioPlayer'
 export { useAudioConfig } from './core/useAudioConfig'
 export { useAndroidShuffleIntegration } from './core/useAndroidShuffleIntegration'
 
+// Audio Utilities
+export * from './utils/audioUtils'
+export * from './utils/wakeLockUtils'
+
 // Media Session
 export { MediaSessionManager } from './media-session/MediaSessionManager'
 export { ActionHandlerRegistry } from './media-session/ActionHandlerRegistry'
