@@ -4,6 +4,8 @@
  * Replaces prop drilling with useState-based state management
  */
 
+import { usePlayerModeActions, useResponsiveState, useSelectionState, useThemeActions } from "./ui/useUIState"
+
 export const useAppIntegrated = () => {
   // Use existing composables instead of duplicating state management
   const audioPlayer = useAudioPlayer()
@@ -164,12 +166,32 @@ export const useAppIntegrated = () => {
       // Load the audio with current selected reciter
       await audioPlayer.loadAudio(selectedSurahValue.value, currentReciterId.value)
 
-      // Small delay to ensure audio is fully loaded
-      await new Promise(resolve => setTimeout(resolve, 100))
+      // Wait for audio to be fully loaded
+      console.log('🎵 Waiting for audio to be fully loaded...')
+      let attempts = 0
+      while (audioPlayer.isLoading.value && attempts < 50) {
+        await new Promise(resolve => setTimeout(resolve, 100))
+        attempts++
+      }
+
+      if (audioPlayer.isLoading.value) {
+        console.error('🎵 Audio loading timeout after 5 seconds')
+        return
+      }
+
+      // Check if currentHowl is available
+      if (!audioPlayer.currentHowl.value) {
+        console.error('🎵 currentHowl is null after loading')
+        return
+      }
+
+      console.log('🎵 Audio loaded successfully, duration:', audioPlayer.duration.value)
+      console.log('🎵 currentHowl available:', !!audioPlayer.currentHowl.value)
+      console.log('🎵 isPlaying before play:', audioPlayer.isPlaying.value)
 
       // Auto-play immediately after loading
       console.log('🎵 Audio loaded, attempting to play...')
-      await audioPlayer.togglePlay()
+      await audioPlayer.play() // Use play() directly instead of togglePlay()
 
       // Update MediaSession metadata
       const surah = getSurahById(selectedSurahValue.value)

@@ -4,7 +4,7 @@
  * Provides reactive state management for fallback notifications and user interactions.
  */
 
-import type { FallbackNotification } from './FallbackModeManager'
+import type { FallbackNotification } from '../managers/FallbackModeManager'
 
 export const useFallbackNotifications = () => {
   const notifications = ref<FallbackNotification[]>([])

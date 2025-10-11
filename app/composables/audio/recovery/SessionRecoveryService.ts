@@ -55,7 +55,7 @@ export class SessionRecoveryService {
   detectSessionFailure(): boolean {
     try {
       // Check if MediaSession API is available
-      if (!navigator.mediaSession) {
+      if (typeof navigator === 'undefined' || !navigator.mediaSession) {
         console.warn('MediaSession API not available')
         return true
       }
@@ -110,7 +110,7 @@ export class SessionRecoveryService {
    */
   private validatePlaybackStateConsistency(): boolean {
     try {
-      const reportedState = navigator.mediaSession.playbackState
+      const reportedState = typeof navigator !== 'undefined' ? navigator.mediaSession?.playbackState : undefined
       const actualState = this.mediaSessionManager?.getCurrentPlaybackState?.()
       
       if (actualState && reportedState !== actualState) {
@@ -136,8 +136,11 @@ export class SessionRecoveryService {
         artist: 'Test'
       })
       
-      navigator.mediaSession.metadata = testMetadata
-      return navigator.mediaSession.metadata?.title === 'Test'
+      if (typeof navigator !== 'undefined' && navigator.mediaSession) {
+        navigator.mediaSession.metadata = testMetadata
+        return navigator.mediaSession.metadata?.title === 'Test'
+      }
+      return false
     } catch (error) {
       console.error('Session responsiveness test failed:', error)
       return false

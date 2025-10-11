@@ -5,10 +5,10 @@
  * and handles Android-specific requirements for lock screen behavior
  */
 
-import { AndroidTrackTransitionManager } from './AndroidTrackTransitionManager'
-import { AndroidShuffleManager } from './AndroidShuffleManager'
-import type { MediaSessionManager } from './MediaSessionManager'
-import type { PlaybackStateManager } from './PlaybackStateManager'
+import { AndroidTrackTransitionManager } from '../managers/AndroidTrackTransitionManager'
+import { AndroidShuffleManager } from '../managers/AndroidShuffleManager'
+import type { MediaSessionManager } from '../media-session/MediaSessionManager'
+import type { PlaybackStateManager } from '../managers/PlaybackStateManager'
 
 export interface ShuffleIntegrationOptions {
   availableSurahs?: number[]

@@ -5,7 +5,7 @@
  * during critical media operations on Android devices
  */
 
-import { WebLocksManager } from './WebLocksManager'
+import { WebLocksManager } from '../utils/WebLocksManager'
 
 export interface BackgroundExecutionOptions {
   operation: string
@@ -48,7 +48,7 @@ export class BackgroundExecutionManager {
       // Strategy 1: Web Locks API (if supported and requested)
       if (options.useWebLocks !== false && this.webLocksManager.isWebLocksSupported()) {
         strategiesUsed.push('web-locks')
-        
+
         const lockResult = await this.webLocksManager.executeWithLock(
           {
             name: `background-${options.operation}`,
@@ -71,7 +71,7 @@ export class BackgroundExecutionManager {
 
       // Fallback: Execute with other strategies only
       const result = await this.executeWithAdditionalStrategies(operation, options, strategiesUsed)
-      
+
       return {
         success: true,
         result,
@@ -118,10 +118,10 @@ export class BackgroundExecutionManager {
       this.cleanupVisibilityProtection()
       await this.releaseWakeLock()
     }
-  } 
- /**
-   * Setup visibility change protection
-   */
+  }
+  /**
+    * Setup visibility change protection
+    */
   private setupVisibilityProtection(operation: string): void {
     if (!this.isClient) return
 
@@ -172,7 +172,7 @@ export class BackgroundExecutionManager {
     try {
       this.wakeLock = await navigator.wakeLock.request('screen')
       console.log('[BackgroundExecution] Wake lock acquired')
-      
+
       this.wakeLock.addEventListener('release', () => {
         console.log('[BackgroundExecution] Wake lock released by system')
         this.wakeLock = null

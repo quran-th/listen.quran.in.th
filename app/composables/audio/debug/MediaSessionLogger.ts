@@ -141,7 +141,7 @@ export class MediaSessionLogger {
     }
 
     if (options.since) {
-      filteredLogs = filteredLogs.filter(log => log.timestamp >= options.since)
+      filteredLogs = filteredLogs.filter(log => log.timestamp >= options.since!)
     }
 
     if (options.limit) {
@@ -259,6 +259,18 @@ export class MediaSessionLogger {
   }
 
   private detectPlatformInfo(): PlatformInfo {
+    // Check if we're on the client side
+    if (typeof navigator === 'undefined') {
+      return {
+        platform: 'server',
+        androidVersion: undefined,
+        deviceManufacturer: 'unknown',
+        userAgent: 'server-side-rendering',
+        supportsMediaSession: false,
+        supportsWebLocks: false
+      }
+    }
+
     const userAgent = navigator.userAgent
     const platform = this.detectPlatform(userAgent)
     
@@ -283,7 +295,7 @@ export class MediaSessionLogger {
 
   private detectAndroidVersion(userAgent: string): number | undefined {
     const match = userAgent.match(/Android (\d+(?:\.\d+)?)/i)
-    return match ? parseFloat(match[1]) : undefined
+    return match && match[1] ? parseFloat(match[1]) : undefined
   }
 
   private detectDeviceManufacturer(userAgent: string): string | undefined {

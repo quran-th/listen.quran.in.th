@@ -9,7 +9,7 @@
  */
 
 import type { TrackTransitionContext, TrackInfo, AndroidConfiguration } from './AndroidTrackTransitionManager'
-import type { MediaSessionManager } from './MediaSessionManager'
+import type { MediaSessionManager } from '../media-session/MediaSessionManager'
 
 export interface PreloadConfig {
   enabled: boolean

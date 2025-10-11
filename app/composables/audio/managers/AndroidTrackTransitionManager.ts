@@ -8,9 +8,9 @@
  * 4. Implement Web Locks API integration to prevent browser suspension
  */
 
-import type { MediaSessionManager } from './MediaSessionManager'
+import type { MediaSessionManager } from '../media-session/MediaSessionManager'
 import type { PlaybackStateManager } from './PlaybackStateManager'
-import { WebLocksManager } from './WebLocksManager'
+import { WebLocksManager } from '../utils/WebLocksManager'
 
 export interface TrackTransitionContext {
   currentTrack: TrackInfo
@@ -567,7 +567,7 @@ export class AndroidTrackTransitionManager {
       }
     }
 
-    const userAgent = navigator.userAgent
+    const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : 'server-side-rendering'
     
     // Detect Android version
     let androidVersion = 0

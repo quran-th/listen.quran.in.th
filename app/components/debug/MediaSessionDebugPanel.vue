@@ -256,7 +256,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useMediaSessionDebugger } from '~/composables/MediaSessionDebugger'
+import { useMediaSessionDebug } from '~/composables/audio/debug/useMediaSessionDebug'
 
 const { 
   isDebugMode, 

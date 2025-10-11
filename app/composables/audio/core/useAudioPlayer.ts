@@ -1,16 +1,20 @@
 import { Howl } from 'howler'
 import type { VerseTiming, AudioFile, Surah, AudioMetadata } from '~/types/quran'
-import { useLocalStorage } from './useLocalStorage'
-import { MediaSessionManager, type MediaSessionConfiguration, type MediaSessionCallbacks } from './MediaSessionManager'
-import { AndroidTrackTransitionManager, type TrackTransitionContext, type PlaybackMode } from './AndroidTrackTransitionManager'
-import { PlaybackStateManager } from './PlaybackStateManager'
-import { SessionRecoveryService, type MediaSessionError } from './SessionRecoveryService'
+import { useLocalStorage } from '../../storage/useLocalStorage'
+import { MediaSessionManager, type MediaSessionConfiguration, type MediaSessionCallbacks } from '../media-session/MediaSessionManager'
+import { AndroidTrackTransitionManager, type TrackTransitionContext, type PlaybackMode } from '../managers/AndroidTrackTransitionManager'
+import { PlaybackStateManager } from '../managers/PlaybackStateManager'
+import { SessionRecoveryService, type MediaSessionError } from '../recovery/SessionRecoveryService'
 
 export const useAudioPlayer = () => {
   const localStorage = useLocalStorage()
 
   // Load initial state from localStorage or set defaults
   const initialState = localStorage.loadPlayerState()
+  
+  // Singleton flag to prevent multiple initializations
+  const isInitialized = useState<boolean>('player-initialized', () => false)
+  const instanceCount = useState<number>('player-instance-count', () => 0)
 
   const isPlaying = useState<boolean>('player-isPlaying', () => false)
   const isLoading = useState<boolean>('player-isLoading', () => false)
@@ -116,11 +120,29 @@ export const useAudioPlayer = () => {
 
     try {
       isBuffering.value = true
-      soundId.value = currentHowl.value.play() as number
-
-      // Set volume and rate
+      
+      // Set volume and rate before playing
       currentHowl.value.volume(volume.value / 100)
       currentHowl.value.rate(playbackRate.value)
+      
+      // Play the audio and store the sound ID
+      soundId.value = currentHowl.value.play() as number
+      
+      // Wait a bit to ensure the play command is processed
+      await new Promise(resolve => setTimeout(resolve, 50))
+      
+      // Check if audio is actually playing
+      if (currentHowl.value.playing(soundId.value)) {
+        console.log('[HowlerPlayer] Audio is now playing, sound ID:', soundId.value)
+      } else {
+        console.warn('[HowlerPlayer] Audio play() called but not actually playing')
+        // Try to play again after a short delay
+        setTimeout(() => {
+          if (currentHowl.value && soundId.value !== null) {
+            currentHowl.value.play(soundId.value)
+          }
+        }, 100)
+      }
     } catch (err) {
       console.error('[HowlerPlayer] Error playing audio:', err)
       error.value = 'เกิดข้อผิดพลาดในการเล่นเสียง กรุณาลองใหม่'
@@ -568,9 +590,12 @@ export const useAudioPlayer = () => {
 
   // Load and configure Howl for streaming large audio files
   const loadAudio = async (surahId: number, reciterId: number) => {
+    console.log(`[HowlerPlayer] Starting loadAudio for Surah ${surahId}, Reciter ${reciterId}`)
+    
     try {
       // Cleanup previous Howl instance
       if (currentHowl.value) {
+        console.log('[HowlerPlayer] Cleaning up previous Howl instance')
         currentHowl.value.unload()
         currentHowl.value = null
         soundId.value = null
@@ -581,6 +606,8 @@ export const useAudioPlayer = () => {
       currentSurah.value = surahId
       currentReciter.value = reciterId
       currentTime.value = 0
+      
+      console.log('[HowlerPlayer] Set isLoading to true, cleared error state')
 
       // Save to localStorage when surah or reciter changes
       localStorage.updateSurah(surahId)
@@ -612,6 +639,8 @@ export const useAudioPlayer = () => {
       // Detect network type for optimization
       networkType.value = detectNetworkType()
 
+      console.log('[HowlerPlayer] Creating new Howl instance with URL:', audioUrl)
+
       // Create new Howl instance optimized for large file streaming
       const howl = new Howl({
         src: [audioUrl],
@@ -621,6 +650,8 @@ export const useAudioPlayer = () => {
         onload: () => {
           duration.value = howl.duration()
           isLoading.value = false
+          
+          console.log('[HowlerPlayer] Howl onload fired - duration:', duration.value, 'isLoading set to false')
 
           // Handle time restoration
           const savedTime = initialState.currentTime || 0
@@ -655,6 +686,20 @@ export const useAudioPlayer = () => {
         onplay: () => {
           isPlaying.value = true
           isBuffering.value = false
+
+          // Debug: Check if audio is actually playing
+          const actuallyPlaying = howl.playing()
+          console.log('[HowlerPlayer] onplay event fired, actually playing:', actuallyPlaying)
+          
+          if (!actuallyPlaying) {
+            console.warn('[HowlerPlayer] onplay fired but audio not actually playing')
+            // Try to force play again
+            setTimeout(() => {
+              if (soundId.value !== null) {
+                howl.play(soundId.value)
+              }
+            }, 100)
+          }
 
           // Acquire Wake Lock to prevent sleep during playback
           acquireWakeLock()
@@ -727,8 +772,17 @@ export const useAudioPlayer = () => {
         },
         onplayerror: async (id, playError) => {
           console.error('[HowlerPlayer] Play error:', playError)
-          error.value = 'เกิดข้อผิดพลาดในการเล่นเสียง กรุณาลองใหม่'
+          
+          // Check if this is an autoplay policy error
+          if (playError && (playError.toString().includes('autoplay') || playError.toString().includes('user interaction'))) {
+            error.value = 'เบราว์เซอร์ต้องการการแตะเพื่อเล่นเสียง กรุณาแตะปุ่มเล่น'
+            console.log('[HowlerPlayer] Autoplay blocked - user interaction required')
+          } else {
+            error.value = 'เกิดข้อผิดพลาดในการเล่นเสียง กรุณาลองใหม่'
+          }
+          
           isPlaying.value = false
+          isBuffering.value = false
 
           // Check if this might be related to media session issues
           const recoverySuccess = await handleMediaSessionError('playback_state_error', {
@@ -740,6 +794,7 @@ export const useAudioPlayer = () => {
 
           // Handle unlock requirement on mobile
           howl.once('unlock', () => {
+            console.log('[HowlerPlayer] Audio unlocked, attempting to play')
             howl.play()
           })
 
@@ -752,6 +807,7 @@ export const useAudioPlayer = () => {
 
       // Store the Howl instance
       currentHowl.value = howl
+      console.log('[HowlerPlayer] Howl instance stored in currentHowl.value')
 
       // MediaSession handlers are already registered during initialization
       // No need to re-register for each track (Web.dev best practice)
@@ -767,6 +823,11 @@ export const useAudioPlayer = () => {
             if (typeof seek === 'number' && isFinite(seek)) {
               currentTime.value = seek
 
+              // Debug: Log progress every 5 seconds
+              if (Math.floor(seek) % 5 === 0 && Math.floor(seek) !== Math.floor(currentTime.value)) {
+                console.log(`[HowlerPlayer] Progress: ${seek.toFixed(1)}s / ${duration.value.toFixed(1)}s`)
+              }
+
               // Update MediaSession position periodically
               if (Math.floor(seek) % 3 === 0) {
                 updateMediaSessionPositionState()
@@ -778,6 +839,9 @@ export const useAudioPlayer = () => {
                 lastSavedTime = currentTenSecondMark
                 localStorage.updateCurrentState(currentSurah.value, seek)
               }
+            } else {
+              // Debug: Log when seek is not a valid number
+              console.warn('[HowlerPlayer] Invalid seek value:', seek)
             }
           }
 
@@ -1044,39 +1108,6 @@ export const useAudioPlayer = () => {
     console.log(`[MediaSession] Updated metadata: ${surahName} by ${reciterName}`)
   }
 
-  // Format time helper
-  const formatTime = (seconds: number): string => {
-    const mins = Math.floor(seconds / 60)
-    const secs = Math.floor(seconds % 60)
-    return `${mins}:${secs.toString().padStart(2, '0')}`
-  }
-
-  // Functions to set player mode (ensuring only one is active)
-  const setPlayerMode = (mode: 'autoNext' | 'shuffle' | 'loop' | 'none') => {
-    playerMode.value = mode
-    localStorage.updatePlayerMode(mode)
-  }
-
-  const toggleShufflePlay = () => {
-    const newMode = shufflePlay.value ? 'none' : 'shuffle'
-    setPlayerMode(newMode)
-  }
-
-  const toggleLoopPlay = () => {
-    const newMode = loopPlay.value ? 'none' : 'loop'
-    setPlayerMode(newMode)
-  }
-
-  const toggleAutoPlayNext = () => {
-    const newMode = autoPlayNext.value ? 'none' : 'autoNext'
-    setPlayerMode(newMode)
-  }
-
-  // Watch reactive state changes to save to localStorage
-  watch(showTranslation, (newValue) => {
-    localStorage.updateShowTranslation(newValue)
-  })
-
   // Handle media session errors with recovery
   const handleMediaSessionError = async (errorType: MediaSessionError['type'], context: Record<string, any> = {}) => {
     if (!sessionRecoveryService) {
@@ -1145,6 +1176,39 @@ export const useAudioPlayer = () => {
     return interval
   }
 
+  // Format time helper
+  const formatTime = (seconds: number): string => {
+    const mins = Math.floor(seconds / 60)
+    const secs = Math.floor(seconds % 60)
+    return `${mins}:${secs.toString().padStart(2, '0')}`
+  }
+
+  // Functions to set player mode (ensuring only one is active)
+  const setPlayerMode = (mode: 'autoNext' | 'shuffle' | 'loop' | 'none') => {
+    playerMode.value = mode
+    localStorage.updatePlayerMode(mode)
+  }
+
+  const toggleShufflePlay = () => {
+    const newMode = shufflePlay.value ? 'none' : 'shuffle'
+    setPlayerMode(newMode)
+  }
+
+  const toggleLoopPlay = () => {
+    const newMode = loopPlay.value ? 'none' : 'loop'
+    setPlayerMode(newMode)
+  }
+
+  const toggleAutoPlayNext = () => {
+    const newMode = autoPlayNext.value ? 'none' : 'autoNext'
+    setPlayerMode(newMode)
+  }
+
+  // Watch reactive state changes to save to localStorage
+  watch(showTranslation, (newValue) => {
+    localStorage.updateShowTranslation(newValue)
+  })
+
   // Clear error state and enable retry
   const clearError = () => {
     error.value = null
@@ -1194,6 +1258,9 @@ export const useAudioPlayer = () => {
     })
   }
 
+  // Store health check interval for cleanup
+  let healthCheckInterval: ReturnType<typeof setInterval> | null = null
+
   // Cleanup
   const cleanup = () => {
     // Stop health check
@@ -1239,23 +1306,42 @@ export const useAudioPlayer = () => {
     console.log('[HowlerPlayer] Cleanup complete')
   }
 
-  // Store health check interval for cleanup
-  let healthCheckInterval: ReturnType<typeof setInterval> | null = null
-
-  // Initialize MediaSession on client
+  // Initialize MediaSession on client (singleton pattern)
   onMounted(async () => {
     if (import.meta.client) {
-      await initMediaSession()
-      setupVisibilityHandling()
+      instanceCount.value++
+      console.log(`[useAudioPlayer] Instance mounted, count: ${instanceCount.value}`)
+      
+      if (!isInitialized.value) {
+        console.log('[useAudioPlayer] Initializing for the first time')
+        isInitialized.value = true
+        
+        await initMediaSession()
+        setupVisibilityHandling()
 
-      // Start health monitoring
-      healthCheckInterval = startMediaSessionHealthCheck()
+        // Start health monitoring
+        healthCheckInterval = startMediaSessionHealthCheck()
+      } else {
+        console.log('[useAudioPlayer] Already initialized, skipping initialization')
+      }
     }
   })
 
-  // Cleanup on unmount
+  // Cleanup on unmount (only when last instance is unmounted)
   onUnmounted(() => {
-    cleanup()
+    if (import.meta.client) {
+      instanceCount.value--
+      console.log(`[useAudioPlayer] Instance unmounted, count: ${instanceCount.value}`)
+      
+      if (instanceCount.value <= 0) {
+        console.log('[useAudioPlayer] Last instance unmounted, performing cleanup')
+        cleanup()
+        isInitialized.value = false
+        instanceCount.value = 0
+      } else {
+        console.log('[useAudioPlayer] Other instances still active, skipping cleanup')
+      }
+    }
   })
 
   return {
@@ -1276,6 +1362,9 @@ export const useAudioPlayer = () => {
     repeatMode,
     playbackRate,
     autoPlay,
+    
+    // Debug state
+    currentHowl,
 
     // Player configuration state
     playerMode,

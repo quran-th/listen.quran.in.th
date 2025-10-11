@@ -8,7 +8,7 @@
  * 4. Maintain state consistency between audio element and MediaSession
  */
 
-import type { MediaSessionManager } from './MediaSessionManager'
+import type { MediaSessionManager } from '../media-session/MediaSessionManager'
 
 export interface PlaybackStateContext {
   isPlaying: boolean

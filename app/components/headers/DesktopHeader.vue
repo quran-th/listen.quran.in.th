@@ -31,6 +31,8 @@ class="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justi
 </template>
 
 <script setup lang="ts">
+import { usePlayerModeActions } from '~/composables/ui/useUIState'
+
 // Use useState-based state management instead of props
 const { isLargePlayerMode, togglePlayerMode } = usePlayerModeActions()
 
