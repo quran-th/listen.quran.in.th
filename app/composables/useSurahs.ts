@@ -5,6 +5,7 @@ export const useSurahs = () => {
   const isLoading = useState<boolean>('surahs-loading', () => true)
   const error = useState<string | null>('surahs-error', () => null)
   const currentReciterId = useState<number | null>('surahs-reciter-id', () => null)
+  const searchQuery = useState<string>('surahs-search-query', () => '')
 
   const loadSurahs = async (reciterId: number) => {
     try {
@@ -50,6 +51,19 @@ export const useSurahs = () => {
   const getSurahById = (id: number): Surah | undefined => {
     return surahsData.value.find(s => s.id === id)
   }
+
+  // Filtered surahs based on search query (Thai name only, case-insensitive)
+  const filteredSurahs = computed(() => {
+    if (!searchQuery.value.trim()) {
+      return surahsData.value
+    }
+
+    const query = searchQuery.value.trim().toLowerCase()
+    return surahsData.value.filter((surah) => {
+      const thaiName = surah.thaiName?.toLowerCase() || ''
+      return thaiName.includes(query)
+    })
+  })
 
   const formatDuration = (seconds: number): string => {
     if (!seconds) return '0:00'
@@ -131,9 +145,11 @@ export const useSurahs = () => {
 
   return {
     surahs: readonly(surahsData),
+    filteredSurahs: readonly(filteredSurahs),
     isLoading: readonly(isLoading),
     error: readonly(error),
     currentReciterId: readonly(currentReciterId),
+    searchQuery,
     loadSurahs,
     getSurahById,
     formatDuration,

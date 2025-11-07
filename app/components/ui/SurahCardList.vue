@@ -4,7 +4,7 @@
     <div class="relative flex-1 min-h-0">
       <div class="space-y-3 h-full overflow-y-auto">
         <div
-v-for="surah in surahs" :key="surah.id"
+v-for="surah in filteredSurahs" :key="surah.id"
           class="relative rounded-2xl overflow-hidden cursor-pointer transition-transform active:scale-98"
           @click="() => selectAndPlaySurahFromCard(surah.id)">
           <!-- Background inspired by hero section -->
@@ -67,7 +67,7 @@ v-for="surah in surahs" :key="surah.id"
 // Use integrated app composable instead of props
 const {
   // Data
-  surahs,
+  filteredSurahs,
   currentSurah,
   isPlaying,
 

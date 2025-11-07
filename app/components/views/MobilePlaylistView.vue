@@ -73,10 +73,13 @@
         </div>
       </div>
 
+      <!-- Search Input -->
+      <SurahSearchInput />
+
       <!-- Surah List Header -->
       <div class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold text-slate-800 dark:text-slate-100">ซูเราะฮฺทั้งหมด</h2>
-        <span class="text-sm text-slate-600 dark:text-slate-400">{{ surahs.length }} ซูเราะฮฺ</span>
+        <span class="text-sm text-slate-600 dark:text-slate-400">{{ filteredSurahs.length }} ซูเราะฮฺ</span>
       </div>
 
       <!-- Enhanced Surah List -->
@@ -84,7 +87,7 @@
         <div class="relative h-full">
           <div ref="surahListContainer" class="space-y-3 h-full overflow-y-auto pb-4">
             <div
-              v-for="surah in surahs"
+              v-for="surah in filteredSurahs"
               :key="surah.id"
               :ref="currentSurah === surah.id ? 'currentSurahElement' : undefined"
               :data-surah-id="surah.id"
@@ -166,6 +169,7 @@
 
 // Import components
 import ReciterCarousel from '~/components/ui/ReciterCarousel.vue'
+import SurahSearchInput from '~/components/ui/SurahSearchInput.vue'
 
 // Use integrated app composable
 const {
@@ -176,6 +180,7 @@ const {
 
   // Data
   surahs,
+  filteredSurahs,
 
   // Computed
   currentReciterName,

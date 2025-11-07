@@ -8,7 +8,7 @@ export const useAppIntegrated = () => {
   // Use existing composables instead of duplicating state management
   const audioPlayer = useAudioPlayer()
   const { selectedReciter, getCurrentReciterName, setSelectedReciter } = useReciters()
-  const { surahs, getSurahById, formatDuration, loadSurahs } = useSurahs()
+  const { surahs, filteredSurahs, getSurahById, formatDuration, loadSurahs } = useSurahs()
 
   // UI state management - use existing composables
   const { isDark: _isDark, toggleDarkMode } = useThemeActions()
@@ -326,6 +326,7 @@ export const useAppIntegrated = () => {
 
     // Data
     surahs,
+    filteredSurahs,
 
     // Format functions
     formatDuration,

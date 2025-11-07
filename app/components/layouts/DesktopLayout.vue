@@ -30,9 +30,14 @@
                   </select>
                 </div>
                 <button class="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100">
-                  <span class="text-sm text-slate-500 dark:text-slate-400">ทั้งหมด {{ surahs.length }} รายการ</span>
+                  <span class="text-sm text-slate-500 dark:text-slate-400">ทั้งหมด {{ filteredSurahs.length }} รายการ</span>
                 </button>
               </div>
+            </div>
+
+            <!-- Search Input -->
+            <div class="mb-4">
+              <SurahSearchInput />
             </div>
 
             <!-- Playlist Table -->
@@ -51,7 +56,7 @@
               <!-- Table Body -->
               <div class="max-h-96 overflow-y-auto">
                 <div
-v-for="(surah, index) in surahs" :key="surah.id"
+v-for="(surah, index) in filteredSurahs" :key="surah.id"
                   class="px-6 py-4 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer border-b border-slate-100 dark:border-slate-700 last:border-b-0"
                   @click="() => selectAndPlaySurah(surah.id)">
                   <div class="grid grid-cols-12 gap-4 items-center">
@@ -149,6 +154,7 @@ import DesktopPlayer from '~/components/player/DesktopPlayer.vue'
 import MiniPlayer from '~/components/player/MiniPlayer.vue'
 import DesktopHeader from '~/components/headers/DesktopHeader.vue'
 import HeroSection from '~/components/ui/HeroSection.vue'
+import SurahSearchInput from '~/components/ui/SurahSearchInput.vue'
 
 // Use integrated app composable instead of massive prop drilling
 const {
@@ -176,6 +182,7 @@ const {
 
   // Data
   surahs,
+  filteredSurahs,
   currentReciterId,
 
   // Computed
