@@ -4,7 +4,7 @@
 
 Modern Quran audio player application with comprehensive Thai language support, built with Nuxt 4 and Vue 3.
 
-[![Deploy](https://img.shields.io/badge/Deploy-Cloudflare-orange)](https://quran.in.th)
+[![Deploy](https://img.shields.io/badge/Deploy-Cloudflare-orange)](https://listen.quran.in.th)
 [![Nuxt](https://img.shields.io/badge/Nuxt-4.1.1-00DC82)](https://nuxt.com/)
 [![Vue](https://img.shields.io/badge/Vue-3-4FC08D)](https://vuejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6)](https://www.typescriptlang.org/)
@@ -124,7 +124,7 @@ MIT License - See [LICENSE](LICENSE) for details.
 
 ## 🔗 Links
 
-- **🌐 Live App**: [quran.in.th](https://quran.in.th)
+- **🌐 Live App**: [listen.quran.in.th](https://listen.quran.in.th)
 - **🐛 Issues**: [GitHub Issues](https://github.com/quran-th/quran.in.th/issues)
 - **🤝 Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md)
 - **📖 Documentation**: [Knowledge Base](docs/knowledge-base/)

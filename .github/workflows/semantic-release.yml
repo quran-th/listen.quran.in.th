@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: https://quran.in.th
+      url: https://listen.quran.in.th
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -135,7 +135,7 @@ jobs:
         run: |
           echo "🚀 Successfully deployed version ${{ needs.release.outputs.version }} to production"
           echo "📦 Release: https://github.com/${{ github.repository }}/releases/tag/${{ needs.release.outputs.tag }}"
-          echo "🌐 Website: https://quran.in.th"
+          echo "🌐 Website: https://listen.quran.in.th"
 
   notify:
     name: Deployment Notification

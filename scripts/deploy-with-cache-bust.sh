@@ -41,10 +41,10 @@ if [ -n "$CF_ZONE_ID" ] && [ -n "$CF_API_TOKEN" ]; then
          -H "Content-Type: application/json" \
          --data '{
            "files": [
-             "https://quran.in.th/",
-             "https://quran.in.th/index.html",
-             "https://quran.in.th/sw.js",
-             "https://quran.in.th/manifest.json"
+             "https://listen.quran.in.th/",
+             "https://listen.quran.in.th/index.html",
+             "https://listen.quran.in.th/sw.js",
+             "https://listen.quran.in.th/manifest.json"
            ]
          }' \
          --silent --show-error --fail
@@ -55,7 +55,7 @@ if [ -n "$CF_ZONE_ID" ] && [ -n "$CF_API_TOKEN" ]; then
          -H "Content-Type: application/json" \
          --data '{
            "prefixes": [
-             "https://quran.in.th/_nuxt/"
+             "https://listen.quran.in.th/_nuxt/"
            ]
          }' \
          --silent --show-error --fail
@@ -74,7 +74,7 @@ sleep 3 # Give CDN time to propagate
 
 # Test if the main page loads without 404s
 echo "🌐 Testing main page accessibility..."
-HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://quran.in.th/" || echo "000")
+HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://listen.quran.in.th/" || echo "000")
 
 if [ "$HTTP_STATUS" = "200" ]; then
     echo "✅ Deployment validation successful! (HTTP $HTTP_STATUS)"

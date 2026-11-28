@@ -9,6 +9,10 @@
 	"compatibility_date": "2025-09-06",
 	"routes": [
 		{
+			"pattern": "listen.quran.in.th",
+			"custom_domain": true
+		},
+		{
 			"pattern": "quran.in.th",
 			"custom_domain": true
 		}
