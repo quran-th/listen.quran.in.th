@@ -11,10 +11,6 @@
 		{
 			"pattern": "listen.quran.in.th",
 			"custom_domain": true
-		},
-		{
-			"pattern": "quran.in.th",
-			"custom_domain": true
 		}
 	],
 	"assets": {
